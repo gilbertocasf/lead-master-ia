@@ -15,8 +15,11 @@ export async function login(formData: FormData) {
   const { error } = await sb.auth.signInWithPassword({ email, password });
 
   if (error) {
-    const msg =
-      error.message === "Invalid login credentials"
+    const banido =
+      error.code === "user_banned" || error.message.toLowerCase().includes("banned");
+    const msg = banido
+      ? "Este acesso foi desativado. Fale com o administrador da imobiliária."
+      : error.message === "Invalid login credentials"
         ? "E-mail ou senha incorretos."
         : "Erro ao autenticar. Tente novamente.";
     redirect("/login?error=" + encodeURIComponent(msg));

@@ -9,6 +9,9 @@ import { StatusPill } from "@/components/ui/StatusPill";
 
 export const metadata = { title: "Pipeline" };
 
+// Cada coluna mostra os mais recentes; o restante fica na lista de leads.
+const LIMITE_COLUNA = 50;
+
 const COLUMN_ACCENT: Record<LeadStatus, string> = {
   novo: "#3B82F6",
   em_contato: "#F59E0B",
@@ -105,7 +108,9 @@ export default async function PipelinePage() {
 
       <div className="flex gap-4 overflow-x-auto pb-4">
         {PIPELINE_ORDER.map((status) => {
-          const cards = leads.filter((l) => l.status === status);
+          const todos = leads.filter((l) => l.status === status);
+          const cards = todos.slice(0, LIMITE_COLUNA);
+          const ocultos = todos.length - cards.length;
           const accent = COLUMN_ACCENT[status];
           return (
             <div key={status} className="flex w-72 shrink-0 flex-col">
@@ -115,7 +120,7 @@ export default async function PipelinePage() {
                   <span className="text-sm font-semibold text-ink">{STATUS_LABEL[status]}</span>
                 </div>
                 <span className="tnum rounded-full bg-base-raised px-2 py-0.5 text-xs font-medium text-ink-muted">
-                  {cards.length}
+                  {todos.length}
                 </span>
               </div>
 
@@ -164,7 +169,7 @@ export default async function PipelinePage() {
                         {isCaptador ? (
                           <StatusPill status={lead.status} />
                         ) : (
-                          <StatusDropdown leadId={lead.id} statusAtual={lead.status} />
+                          <StatusDropdown leadId={lead.id} leadNome={lead.nome} statusAtual={lead.status} />
                         )}
                         <div className="flex-shrink-0">
                           <PipelineSlaBadge lead={lead} />
@@ -173,6 +178,14 @@ export default async function PipelinePage() {
                     </div>
                   );
                 })}
+                {ocultos > 0 && (
+                  <Link
+                    href={`/leads?status=${status}`}
+                    className="block rounded-xl border border-dashed border-base-border py-3 text-center text-xs text-ink-muted hover:border-action hover:text-action"
+                  >
+                    + {ocultos} {ocultos === 1 ? "lead" : "leads"} nesta etapa. Ver na lista
+                  </Link>
+                )}
               </div>
             </div>
           );

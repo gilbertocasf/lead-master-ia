@@ -40,12 +40,14 @@ Não tratar como CRM genérico. CRMs genéricos (RD Station, Pipedrive) não tê
 ## Estado atual do projeto
 
 - App publicado na Vercel (a partir de `main`) e conectado ao Supabase real
+- **Tudo em São Paulo desde 03/12/2026**: o banco foi copiado para o projeto Supabase `mcygoacnrofuiwdyeweb` (sa-east-1) e as funções da Vercel passaram para `gru1`; as páginas caíram de ~1,0–1,6 s para ~0,2–0,3 s no servidor. A Vercel usa as chaves novas do Supabase (publicável `sb_publishable_…` e secreta `sb_secret_…`), não as legadas, que serão desativadas no início de 2027. O projeto antigo `gpcntrukhttkviecrjee` (Oregon) ficou só como reserva e não recebe mais dados
 - Leitura de dados real funcionando; autenticação SSR (login/logout, middleware, RLS)
 - **Escrita implementada**: cadastro de lead, distribuição automática, pipeline com histórico, plantão pelo app, distribuição da fila e atribuição manual
-- **Migrations 001–011 em produção.** A 009 (segurança por equipe) foi aplicada em 20/10/2026 e a 010 e a 011 (estrutura Meta, RPCs de distribuição) em 27/10/2026, todas conferidas pelo item 4 de `docs/setup/aplicar-migrations-009-011.md`. O código que usa a 010 e a 011 entrou em `main` em 28/10/2026 (PR #1) e está em produção
+- **Migrations 001–012 em produção.** A 012 (anotações, registro de venda, funções auxiliares do RLS fechadas para anon, índice duplicado removido) foi aplicada em 05/12/2026. A 009 (segurança por equipe) foi aplicada em 20/10/2026 e a 010 e a 011 (estrutura Meta, RPCs de distribuição) em 27/10/2026, todas conferidas pelo item 4 de `docs/setup/aplicar-migrations-009-011.md`. O código que usa a 010 e a 011 entrou em `main` em 28/10/2026 (PR #1) e está em produção
 - **Integração Meta (Lead Ads) implementada, aguardando configuração**: webhook `/api/webhooks/meta`, cron `/api/cron/meta`, tela `/integracoes`, página do lead `/leads/[id]`. Passo a passo em `docs/integracao-meta/configuracao.md` e `docs/integracao-meta/checklist-go-live.md`; contrato técnico em `docs/planejamento/contrato-tecnico-meta-leads.md`
 - `npm run build` e `npm run lint` rodam localmente e passaram em 27/10/2026, já com Next.js 16; rodar de novo antes de publicar
 - A fase de auditorias estratégicas foi **concluída** (Fases 1 a 3.1-D)
+- **Prontidão para venda (05/12/2026, ainda sem deploy)**: registro de venda ao fechar o lead (`/api/leads/[id]/venda`, alimenta ranking e VGV), anotações na linha do tempo (`/api/leads/[id]/anotacoes`), botões WhatsApp/Ligar, busca/filtros/paginação em `/leads` (50 por página, filtros na URL), consultas sem o limite de 1.000 linhas (`buscarTodas` em `lib/supabase-queries.ts`), tela `/acessos` (admin cria login, troca senha, desativa) e `/conta` (troca da própria senha). Next 16.5.0. Sem SMTP: senha provisória é criada pelo admin e enviada por WhatsApp
 
 ---
 
@@ -99,6 +101,8 @@ Implementar nesta ordem:
 ## Riscos conhecidos
 
 - **Validação só manual**: em 28/10/2026 o preview do PR #1 foi testado contra o Supabase real (login, todas as telas, plantão, cadastro com distribuição, bloqueio de telefone repetido em 24h, `/integracoes`); a versão de celular não foi testada. A Vercel publica `main` automaticamente, então testar o preview antes de cada merge.
+- **Supabase gratuito pausa**: o projeto pausa após ~7 dias sem uso e o site para sem aviso (aconteceu em 02/12/2026). Resolver com "Resume project" no painel; evitar com o cron externo chamando `/api/cron/meta` (consulta o banco) ou com o plano Pro.
+- **Variáveis `NEXT_PUBLIC_` na Vercel**: precisam ser do tipo Config; a Vercel não deixa salvar variável `NEXT_PUBLIC_` do tipo Secret. Ver o valor ou republicar pode pedir código enviado ao e-mail da conta.
 - **Escopo do gestor após a 009**: gestor sem `equipe_id` não vê nenhum lead, corretor ou venda. Ao criar gestores, sempre definir a equipe.
 - **Integração Meta depende de configuração externa**: variáveis (`META_APP_SECRET`, `META_VERIFY_TOKEN`, `META_ACCESS_TOKEN`, `CRON_SECRET`, `ALERTA_EMAILS`), app na Meta, webhook, instalação na Página e cron. Acesso Avançado (Análise do App e Verificação da Empresa) só é necessário para Páginas de terceiros.
 - **Cron e plano da Vercel**: no plano Hobby só cron diário; um `vercel.json` com cron mais frequente faz o deploy falhar. Por isso o repositório não traz `vercel.json`. Em Hobby, usar agendador externo chamando `GET /api/cron/meta` com `Authorization: Bearer <CRON_SECRET>`.

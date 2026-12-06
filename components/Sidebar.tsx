@@ -26,7 +26,10 @@ const NAV_TODOS = [
   { href: "/ranking", label: "Ranking VGV", icon: TrophyIcon },
 ];
 
-const NAV_ADMIN = [{ href: "/integracoes", label: "Integrações", icon: PlugIcon }];
+const NAV_ADMIN = [
+  { href: "/acessos", label: "Acessos", icon: KeyIcon },
+  { href: "/integracoes", label: "Integrações", icon: PlugIcon },
+];
 
 const HREFS_RESTRITO = new Set(["/", "/leads", "/pipeline"]);
 
@@ -123,6 +126,19 @@ export function Sidebar({
               </div>
             </div>
             {profile && (
+              <Link
+                href="/conta"
+                onClick={onClose}
+                title="Minha conta"
+                aria-label="Minha conta"
+                className={`rounded-lg p-1.5 transition-colors hover:bg-base-raised hover:text-ink ${
+                  pathname.startsWith("/conta") ? "text-action" : "text-ink-faint"
+                }`}
+              >
+                <GearIcon className="h-4 w-4" />
+              </Link>
+            )}
+            {profile && (
               <form action={logout}>
                 <button
                   type="submit"
@@ -143,6 +159,22 @@ export function Sidebar({
 
 // ── Ícones (SVG inline, sem dependências) ──
 type IconProps = { className?: string };
+
+function KeyIcon({ className }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="7.5" cy="15.5" r="4.5" /><path d="m10.7 12.3 9.8-9.8" /><path d="m17 6 3 3" /><path d="m14 9 2 2" />
+    </svg>
+  );
+}
+function GearIcon({ className }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+    </svg>
+  );
+}
 
 function GridIcon({ className }: IconProps) {
   return (

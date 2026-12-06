@@ -302,7 +302,7 @@ efdd768  feat(auth): implementar autenticação SSR e proteção por RLS - Fase 
 | Item | Estado |
 |------|--------|
 | URL | Vercel — deploy automático da `main` |
-| Dados | Supabase real (`gpcntrukhttkviecrjee.supabase.co`) |
+| Dados | Supabase real em São Paulo (`mcygoacnrofuiwdyeweb.supabase.co`, desde 03/12/2026; antes `gpcntrukhttkviecrjee`, Oregon) |
 | Auth | Supabase Auth SSR — sessão expira em ~1 hora |
 | Modo | Supabase mode (`NEXT_PUBLIC_SUPABASE_URL` configurado na Vercel) |
 | Build | `npm run build` → 11/11 páginas geradas sem erro (validado em `b53a672`) |
@@ -324,7 +324,7 @@ Executar no mínimo 5 minutos antes da reunião:
 
 ## 9. Estado do banco Supabase
 
-**Projeto:** `gpcntrukhttkviecrjee.supabase.co`  
+**Projeto:** `mcygoacnrofuiwdyeweb.supabase.co` (São Paulo, sa-east-1, desde 03/12/2026; cópia fiel do antigo `gpcntrukhttkviecrjee`, que ficou como reserva)  
 **Dados:** BASILIO IMOVEIS (dados de demo inseridos em 2026-06-24)
 
 ### Migrations aplicadas

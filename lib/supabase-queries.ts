@@ -33,6 +33,27 @@ function iniciais(nome: string): string {
     .toUpperCase();
 }
 
+// O Supabase devolve no máximo 1.000 linhas por consulta. Esta função busca
+// página por página até acabar, para nenhuma tela perder leads ou vendas.
+const TAMANHO_PAGINA = 1000;
+const LIMITE_SEGURANCA = 100_000;
+
+type RespostaLista<T> = { data: T[] | null; error: { message: string } | null };
+
+async function buscarTodas<T>(
+  pagina: (de: number, ate: number) => PromiseLike<RespostaLista<T>>
+): Promise<RespostaLista<T>> {
+  const todas: T[] = [];
+  for (let de = 0; de < LIMITE_SEGURANCA; de += TAMANHO_PAGINA) {
+    const { data, error } = await pagina(de, de + TAMANHO_PAGINA - 1);
+    if (error) return { data: null, error };
+    const linhas = data ?? [];
+    todas.push(...linhas);
+    if (linhas.length < TAMANHO_PAGINA) break;
+  }
+  return { data: todas, error: null };
+}
+
 function corDaEquipe(index: number): string {
   return CORES_EQUIPE[index % CORES_EQUIPE.length];
 }
@@ -160,12 +181,16 @@ export async function fetchPistas(): Promise<Lead[]> {
   if (isMockMode) return mock.leads;
 
   const sb = createSupabaseServer();
-  const { data, error } = await sb
-    .from(TABELA_PISTAS)
-    .select(
-      "id, nome, telefone, origem, interesse, faixa_valor, equipe_id, corretor_id, status, observacoes, created_at, distribuido_em"
-    )
-    .order("created_at", { ascending: false });
+  const { data, error } = await buscarTodas((de, ate) =>
+    sb
+      .from(TABELA_PISTAS)
+      .select(
+        "id, nome, telefone, origem, interesse, faixa_valor, equipe_id, corretor_id, status, observacoes, created_at, distribuido_em"
+      )
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: true })
+      .range(de, ate)
+  );
 
   if (error || !data) {
     throw new Error(`fetchPistas: ${error?.message ?? "sem dados"}`);
@@ -196,10 +221,14 @@ export async function fetchVendas(): Promise<Venda[]> {
   if (isMockMode) return mock.vendas;
 
   const sb = createSupabaseServer();
-  const { data, error } = await sb
-    .from("vendas")
-    .select("id, corretor_id, lead_id, valor_vgv, data_venda, created_at")
-    .order("data_venda", { ascending: false });
+  const { data, error } = await buscarTodas((de, ate) =>
+    sb
+      .from("vendas")
+      .select("id, corretor_id, lead_id, valor_vgv, data_venda, created_at")
+      .order("data_venda", { ascending: false })
+      .order("id", { ascending: true })
+      .range(de, ate)
+  );
 
   if (error || !data) {
     throw new Error(`fetchVendas: ${error?.message ?? "sem dados"}`);
@@ -291,10 +320,14 @@ export async function fetchTudoEscopado(): Promise<DadosEscopados> {
     // Leads do captador via anon client (RLS filtra por captador_id = current_usuario_id após migration 007)
     // Se captador_id não existir ainda (migration não aplicada), retorna vazio
     const sb = createSupabaseServer();
-    const { data: pistasData, error: pistasError } = await sb
-      .from(TABELA_PISTAS)
-      .select("id, nome, telefone, origem, interesse, faixa_valor, equipe_id, corretor_id, status, observacoes, created_at, distribuido_em")
-      .order("created_at", { ascending: false });
+    const { data: pistasData, error: pistasError } = await buscarTodas((de, ate) =>
+      sb
+        .from(TABELA_PISTAS)
+        .select("id, nome, telefone, origem, interesse, faixa_valor, equipe_id, corretor_id, status, observacoes, created_at, distribuido_em")
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: true })
+        .range(de, ate)
+    );
 
     const pistas: Lead[] = pistasError ? [] : (pistasData ?? []).map((row) => ({
       id: String(row.id),
@@ -316,13 +349,24 @@ export async function fetchTudoEscopado(): Promise<DadosEscopados> {
     // Vendas dos leads captados
     const pistasIds = pistas.map((p) => p.id);
     let vendas: Venda[] = [];
-    if (pistasIds.length > 0) {
-      const { data: vendasData } = await admin
+    // Em blocos de 200 ids para a URL da consulta não ficar grande demais
+    const vendasData: {
+      id: unknown;
+      corretor_id: unknown;
+      lead_id: unknown;
+      valor_vgv: unknown;
+      data_venda: string | null;
+      created_at: string | null;
+    }[] = [];
+    for (let i = 0; i < pistasIds.length; i += 200) {
+      const { data: bloco } = await admin
         .from("vendas")
         .select("id, corretor_id, lead_id, valor_vgv, data_venda, created_at")
-        .in("lead_id", pistasIds);
-
-      vendas = (vendasData ?? []).map((row) => ({
+        .in("lead_id", pistasIds.slice(i, i + 200));
+      vendasData.push(...(bloco ?? []));
+    }
+    if (vendasData.length > 0) {
+      vendas = vendasData.map((row) => ({
         id: String(row.id),
         leadId: row.lead_id ? String(row.lead_id) : "",
         corretorId: String(row.corretor_id),
@@ -497,18 +541,27 @@ export function getFunil(
   } as Record<LeadStatus, number>;
   for (const l of base) contagem[l.status] += 1;
 
-  const vendasFiltradas = equipeId
-    ? dados.vendas.filter((v) => {
-        const c = dados.corretores.find((x) => x.id === v.corretorId);
-        return c?.equipeId === equipeId;
-      })
-    : dados.vendas;
+  // Vendas sem lead na lista (ex.: lançadas antes do sistema) entram como
+  // fechadas; vendas de leads já contados acima não somam de novo.
+  const idsLeads = new Set(dados.pistas.map((l) => l.id));
+  const vendasFiltradas = (
+    equipeId
+      ? dados.vendas.filter((v) => {
+          const c = dados.corretores.find((x) => x.id === v.corretorId);
+          return c?.equipeId === equipeId;
+        })
+      : dados.vendas
+  ).filter((v) => !v.leadId || !idsLeads.has(v.leadId));
   contagem.fechado += vendasFiltradas.length;
   return contagem;
 }
 
 export function getKPIs(dados: DadosLeadMaster) {
-  const totalLeads = dados.pistas.length + dados.vendas.length;
+  const idsLeads = new Set(dados.pistas.map((l) => l.id));
+  const vendasSemLead = dados.vendas.filter(
+    (v) => !v.leadId || !idsLeads.has(v.leadId)
+  ).length;
+  const totalLeads = dados.pistas.length + vendasSemLead;
   const vgvTotal = dados.vendas.reduce((s, v) => s + v.vgv, 0);
   const qtdVendas = dados.vendas.length;
   const conversao = totalLeads ? (qtdVendas / totalLeads) * 100 : 0;

@@ -11,12 +11,18 @@ import {
   getProximoPlantao,
 } from "@/lib/supabase-queries";
 import { timeAgo } from "@/lib/format";
+import { FiltrosLeads, Paginacao } from "@/components/leads/FiltrosLeads";
+import { ContatoBotoes } from "@/components/lead/ContatoBotoes";
+import { aplicarFiltro, lerFiltro, paginar } from "@/lib/filtro-leads";
 
 export const metadata = { title: "Leads" };
 
-export default async function LeadsPage() {
-  const { dados, usuario, semEquipe, semCorretorVinculado } =
-    await fetchTudoEscopado();
+export default async function LeadsPage(props: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const [{ dados, usuario, semEquipe, semCorretorVinculado }, sp] =
+    await Promise.all([fetchTudoEscopado(), props.searchParams]);
+  const filtro = lerFiltro(sp);
 
   // Corretor sem vínculo em corretores.usuario_id
   if (semCorretorVinculado) {
@@ -91,6 +97,16 @@ export default async function LeadsPage() {
 
   const getEquipeInfo = (id: string) => dados.equipes.find((e) => e.id === id);
 
+  // Busca, filtros e paginação (50 por página) da tabela de leads
+  const filtrados = aplicarFiltro(leadsVisiveis, filtro);
+  const pag = paginar(filtrados, filtro.pagina);
+  const resumo = (total: number) =>
+    filtrados.length === total
+      ? `${total} ${total === 1 ? "lead" : "leads"} no total`
+      : `${filtrados.length} de ${total} ${total === 1 ? "lead" : "leads"}`;
+  const vazio = (semNada: string) =>
+    leadsVisiveis.length === 0 ? semNada : "Nenhum lead encontrado com esses filtros.";
+
   // Painel do captador: mostra apenas seus leads + botão de cadastrar
   if (isCaptador) {
     return (
@@ -105,14 +121,12 @@ export default async function LeadsPage() {
         />
 
         <Card>
-          <CardHeader
-            title="Leads captados"
-            subtitle={`${leadsVisiveis.length} ${leadsVisiveis.length === 1 ? "lead" : "leads"} no total`}
-          />
+          <CardHeader title="Leads captados" subtitle={resumo(leadsVisiveis.length)} />
+          <FiltrosLeads filtro={filtro} />
           <div className="overflow-x-auto">
-            {leadsVisiveis.length === 0 ? (
+            {pag.total === 0 ? (
               <div className="px-5 py-12 text-center text-sm text-ink-faint">
-                <p>Nenhum lead cadastrado ainda.</p>
+                <p>{vazio("Nenhum lead cadastrado ainda.")}</p>
               </div>
             ) : (
               <table className="w-full text-sm">
@@ -127,7 +141,7 @@ export default async function LeadsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-base-border">
-                  {leadsVisiveis.map((lead) => {
+                  {pag.itens.map((lead) => {
                     const equipe = equipesVisiveis.find((e) => e.id === lead.equipeId);
                     const corretor = lead.corretorId
                       ? dados.corretores.find((c) => c.id === lead.corretorId) ?? null
@@ -171,6 +185,7 @@ export default async function LeadsPage() {
               </table>
             )}
           </div>
+          <Paginacao filtro={filtro} {...pag} />
         </Card>
       </>
     );
@@ -187,14 +202,12 @@ export default async function LeadsPage() {
         />
 
         <Card>
-          <CardHeader
-            title="Leads atribuídos"
-            subtitle={`${leadsVisiveis.length} ${leadsVisiveis.length === 1 ? "lead" : "leads"} no total`}
-          />
+          <CardHeader title="Leads atribuídos" subtitle={resumo(leadsVisiveis.length)} />
+          <FiltrosLeads filtro={filtro} />
           <div className="overflow-x-auto">
-            {leadsVisiveis.length === 0 ? (
+            {pag.total === 0 ? (
               <div className="px-5 py-12 text-center text-sm text-ink-faint">
-                Nenhum lead atribuído ainda.
+                {vazio("Nenhum lead atribuído ainda.")}
               </div>
             ) : (
               <table className="w-full text-sm">
@@ -208,7 +221,7 @@ export default async function LeadsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-base-border">
-                  {leadsVisiveis.map((lead) => {
+                  {pag.itens.map((lead) => {
                     const equipe = getEquipeInfo(lead.equipeId);
                     return (
                       <tr key={lead.id} className="hover:bg-base-raised/40">
@@ -218,7 +231,7 @@ export default async function LeadsPage() {
                               iniciais={lead.nome.split(" ").map((n) => n[0]).slice(0, 2).join("")}
                               cor={equipe?.cor}
                             />
-                            <div>
+                            <div className="min-w-0 flex-1">
                               <Link
                                 href={`/leads/${lead.id}`}
                                 className="font-medium text-ink hover:text-action hover:underline"
@@ -227,6 +240,7 @@ export default async function LeadsPage() {
                               </Link>
                               <div className="text-xs text-ink-muted">{lead.telefone}</div>
                             </div>
+                            <ContatoBotoes telefone={lead.telefone} compacto />
                           </div>
                         </td>
                         <td className="px-5 py-3 text-ink-muted">{lead.origem}</td>
@@ -244,6 +258,7 @@ export default async function LeadsPage() {
               </table>
             )}
           </div>
+          <Paginacao filtro={filtro} {...pag} />
         </Card>
       </>
     );
@@ -366,9 +381,21 @@ export default async function LeadsPage() {
       <Card className="mt-6">
         <CardHeader
           title="Todos os leads"
-          subtitle={`${leadsVisiveis.length} no total • ${distribuidos.length} distribuídos`}
+          subtitle={`${resumo(leadsVisiveis.length)} • ${distribuidos.length} distribuídos`}
+        />
+        <FiltrosLeads
+          filtro={filtro}
+          equipes={equipesVisiveis.map((e) => ({ id: e.id, nome: e.nome }))}
+          corretores={dados.corretores
+            .map((c) => ({ id: c.id, nome: c.nome }))
+            .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"))}
         />
         <div className="overflow-x-auto">
+          {pag.total === 0 ? (
+            <div className="px-5 py-12 text-center text-sm text-ink-faint">
+              {vazio("Nenhum lead cadastrado ainda.")}
+            </div>
+          ) : (
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-base-border text-left text-xs uppercase tracking-wider text-ink-faint">
@@ -381,19 +408,24 @@ export default async function LeadsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-base-border">
-              {leadsVisiveis.map((lead) => {
+              {pag.itens.map((lead) => {
                 const corretor = getCorretorInfo(lead.corretorId);
                 const equipe = getEquipeInfo(lead.equipeId);
                 return (
                   <tr key={lead.id} className="hover:bg-base-raised/40">
                     <td className="px-5 py-3">
-                      <Link
-                        href={`/leads/${lead.id}`}
-                        className="font-medium text-ink hover:text-action hover:underline"
-                      >
-                        {lead.nome}
-                      </Link>
-                      <div className="text-xs text-ink-muted">{lead.telefone}</div>
+                      <div className="flex items-center gap-3">
+                        <div className="min-w-0 flex-1">
+                          <Link
+                            href={`/leads/${lead.id}`}
+                            className="font-medium text-ink hover:text-action hover:underline"
+                          >
+                            {lead.nome}
+                          </Link>
+                          <div className="text-xs text-ink-muted">{lead.telefone}</div>
+                        </div>
+                        <ContatoBotoes telefone={lead.telefone} compacto />
+                      </div>
                     </td>
                     <td className="px-5 py-3 text-ink-muted">{lead.origem}</td>
                     <td className="hidden px-5 py-3 md:table-cell">
@@ -423,7 +455,9 @@ export default async function LeadsPage() {
               })}
             </tbody>
           </table>
+          )}
         </div>
+        <Paginacao filtro={filtro} {...pag} />
       </Card>
     </>
   );

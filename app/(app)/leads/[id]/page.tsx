@@ -7,6 +7,12 @@ import { createSupabaseServer } from "@/lib/supabase-server";
 import { isMockMode } from "@/lib/supabase";
 import { fetchUsuarioAtual } from "@/lib/supabase-queries";
 import { STATUS_LABEL, type LeadStatus } from "@/lib/types";
+import { formatBRL } from "@/lib/format";
+import { ContatoBotoes } from "@/components/lead/ContatoBotoes";
+import { AnotacaoForm } from "@/components/lead/AnotacaoForm";
+import { VendaModal, type VendaAtual } from "@/components/lead/VendaModal";
+import { RemoverVendaButton } from "@/components/lead/RemoverVendaButton";
+import { StatusDropdown } from "@/components/pipeline/StatusDropdown";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +42,8 @@ const EVENTO_ROTULO: Record<string, string> = {
   status_alterado: "Status alterado",
   lead_redistribuido: "Redistribuído",
   lead_reentrada: "Novo contato do mesmo telefone",
+  anotacao: "Anotação",
+  venda_registrada: "Venda registrada",
 };
 
 type Dados = Record<string, unknown>;
@@ -141,12 +149,44 @@ export default async function LeadDetalhePage(props: { params: Promise<{ id: str
     if (!error && data) meta = data as Dados;
   }
 
+  // Venda do lead (a coluna imovel chega com a migration 012)
+  let venda: VendaAtual | null = null;
+  {
+    const comImovel = await sb
+      .from("vendas")
+      .select("valor_vgv, data_venda, imovel")
+      .eq("lead_id", params.id)
+      .limit(1)
+      .maybeSingle();
+    let row = comImovel.data as Dados | null;
+    if (comImovel.error) {
+      const semImovel = await sb
+        .from("vendas")
+        .select("valor_vgv, data_venda")
+        .eq("lead_id", params.id)
+        .limit(1)
+        .maybeSingle();
+      row = semImovel.data as Dados | null;
+    }
+    if (row) {
+      venda = {
+        valor: Number(row.valor_vgv ?? 0),
+        imovel: texto(row.imovel),
+        dataVenda: String(row.data_venda ?? "").slice(0, 10),
+      };
+    }
+  }
+
+  const podeOperar =
+    usuario?.role === "admin" || usuario?.role === "gestor" || usuario?.role === "corretor";
+  const podeRemoverVenda = usuario?.role === "admin" || usuario?.role === "gestor";
+
   const [histRes, equipeRes, corretorRes] = await Promise.all([
     sb
       .from("historico_leads")
       .select("id, tipo_evento, descricao, dados, criado_por, created_at")
       .eq("lead_id", params.id)
-      .order("created_at", { ascending: true }),
+      .order("created_at", { ascending: false }),
     lead.equipe_id
       ? sb.from("equipes").select("id, nome").eq("id", lead.equipe_id).maybeSingle()
       : Promise.resolve({ data: null }),
@@ -203,6 +243,18 @@ export default async function LeadDetalhePage(props: { params: Promise<{ id: str
       case "status_alterado":
         partes.push(`${statusLabel(d.status_anterior)} → ${statusLabel(d.status_novo)}`);
         break;
+      case "venda_registrada": {
+        if (d.removida === true) {
+          partes.push("Venda removida");
+        } else {
+          const v = Number(d.valor);
+          if (Number.isFinite(v) && v > 0) partes.push(formatBRL(v));
+          const im = texto(d.imovel);
+          if (im) partes.push(im);
+          if (d.corrigida === true) partes.push("valor corrigido");
+        }
+        break;
+      }
       case "lead_reentrada": {
         const c = texto(d.canal);
         if (c) partes.push(`Canal: ${CANAL_ROTULO[c] ?? c}`);
@@ -231,7 +283,23 @@ export default async function LeadDetalhePage(props: { params: Promise<{ id: str
         eyebrow="Lead"
         title={String(lead.nome)}
         description={`Entrada em ${quando(lead.created_at)}`}
-        action={<StatusPill status={status} />}
+        action={
+          podeOperar ? (
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-ink-faint">Status</span>
+              <div className="w-40">
+                <StatusDropdown
+                  key={status}
+                  leadId={String(lead.id)}
+                  leadNome={String(lead.nome)}
+                  statusAtual={status}
+                />
+              </div>
+            </div>
+          ) : (
+            <StatusPill status={status} />
+          )
+        }
       />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
@@ -239,7 +307,10 @@ export default async function LeadDetalhePage(props: { params: Promise<{ id: str
           <Card>
             <CardHeader title="Dados do lead" />
             <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2 lg:grid-cols-1">
-              <Campo rotulo="Telefone">{lead.telefone ?? VAZIO}</Campo>
+              <Campo rotulo="Telefone">
+                {lead.telefone ?? VAZIO}
+                <ContatoBotoes telefone={lead.telefone} />
+              </Campo>
               <Campo rotulo="Origem">{lead.origem ?? VAZIO}</Campo>
               <Campo rotulo="Canal">{CANAL_ROTULO[canal] ?? canal}</Campo>
               <Campo rotulo="Interesse">{lead.interesse ?? VAZIO}</Campo>
@@ -262,6 +333,41 @@ export default async function LeadDetalhePage(props: { params: Promise<{ id: str
               )}
             </div>
           </Card>
+
+          {podeOperar && (venda || (lead.corretor_id && status !== "perdido")) && (
+            <Card>
+              <CardHeader
+                title="Venda"
+                subtitle={
+                  venda
+                    ? "Valor que conta no ranking e no VGV."
+                    : "Fechou negócio? Registre o valor para entrar no ranking."
+                }
+              />
+              <div className="space-y-3 p-5">
+                {venda ? (
+                  <>
+                    <div className="tnum font-display text-2xl font-bold text-win">
+                      {formatBRL(venda.valor)}
+                    </div>
+                    {venda.imovel && <p className="text-sm text-ink">{venda.imovel}</p>}
+                    <p className="text-xs text-ink-faint">
+                      Vendido em{" "}
+                      {venda.dataVenda
+                        ? new Date(`${venda.dataVenda}T12:00:00`).toLocaleDateString("pt-BR")
+                        : VAZIO}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <VendaModal leadId={String(lead.id)} leadNome={String(lead.nome)} vendaAtual={venda} />
+                      {podeRemoverVenda && <RemoverVendaButton leadId={String(lead.id)} />}
+                    </div>
+                  </>
+                ) : (
+                  <VendaModal leadId={String(lead.id)} leadNome={String(lead.nome)} />
+                )}
+              </div>
+            </Card>
+          )}
 
           {ehMeta && (
             <Card>
@@ -311,7 +417,8 @@ export default async function LeadDetalhePage(props: { params: Promise<{ id: str
         </div>
 
         <Card className="lg:col-span-2">
-          <CardHeader title="Linha do tempo" subtitle="Tudo o que aconteceu com este lead, do mais antigo ao mais recente." />
+          <CardHeader title="Linha do tempo" subtitle="Anotações e tudo o que aconteceu com este lead, do mais recente ao mais antigo." />
+          {podeOperar && <AnotacaoForm leadId={String(lead.id)} />}
           {historico.length === 0 ? (
             <div className="px-5 py-10 text-center text-sm text-ink-faint">
               Nenhum evento registrado para este lead.
@@ -324,7 +431,15 @@ export default async function LeadDetalhePage(props: { params: Promise<{ id: str
                 return (
                   <li key={ev.id} className="relative flex gap-4 pb-6 last:pb-0">
                     {!ultimo && <span className="absolute left-[5px] top-4 h-full w-px bg-base-border" aria-hidden />}
-                    <span className="relative mt-1.5 h-[11px] w-[11px] shrink-0 rounded-full bg-action ring-4 ring-base-surface" />
+                    <span
+                      className={`relative mt-1.5 h-[11px] w-[11px] shrink-0 rounded-full ring-4 ring-base-surface ${
+                        ev.tipo_evento === "anotacao"
+                          ? "bg-gold"
+                          : ev.tipo_evento === "venda_registrada"
+                            ? "bg-win"
+                            : "bg-action"
+                      }`}
+                    />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                         <span className="text-sm font-medium text-ink">
@@ -332,10 +447,19 @@ export default async function LeadDetalhePage(props: { params: Promise<{ id: str
                         </span>
                         <span className="tnum text-xs text-ink-faint">{quando(ev.created_at)}</span>
                       </div>
-                      {detalhe && <p className="mt-0.5 text-sm text-ink-muted">{detalhe}</p>}
-                      {ev.criado_por && (
+                      {ev.tipo_evento === "anotacao" ? (
+                        <p className="mt-1 whitespace-pre-wrap break-words rounded-xl bg-base-raised/60 px-3 py-2 text-sm text-ink">
+                          {ev.descricao}
+                        </p>
+                      ) : (
+                        detalhe && <p className="mt-0.5 text-sm text-ink-muted">{detalhe}</p>
+                      )}
+                      {(texto(ev.dados?.autor_nome) || ev.criado_por) && (
                         <p className="mt-0.5 text-[11px] text-ink-faint">
-                          Por: {CRIADO_POR_ROTULO[ev.criado_por] ?? ev.criado_por}
+                          Por:{" "}
+                          {texto(ev.dados?.autor_nome) ??
+                            CRIADO_POR_ROTULO[ev.criado_por ?? ""] ??
+                            ev.criado_por}
                         </p>
                       )}
                     </div>

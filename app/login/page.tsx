@@ -84,7 +84,7 @@ export default async function LoginPage(props: {
         </form>
 
         <p className="mt-6 text-center text-xs text-ink-faint">
-          Sem cadastro público. Solicite acesso ao administrador.
+          Esqueceu a senha ou ainda não tem acesso? Peça ao administrador da sua imobiliária.
         </p>
         <p className="mt-2 text-center text-xs">
           <Link

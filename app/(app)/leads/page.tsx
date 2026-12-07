@@ -191,7 +191,8 @@ export default async function LeadsPage(props: {
     );
   }
 
-  // Painel do corretor: mostra apenas os próprios leads (sem fila, sem botão de cadastrar)
+  // Painel do corretor: mostra apenas os próprios leads (sem fila) e deixa
+  // cadastrar um cliente dele, que já fica com ele
   if (isCorretor) {
     return (
       <>
@@ -199,6 +200,7 @@ export default async function LeadsPage(props: {
           eyebrow="Captação"
           title="Meus Leads"
           description="Leads atribuídos a você. Acompanhe o status e histórico de cada oportunidade."
+          action={<NovoLeadModal equipes={equipesVisiveis} corretores={[]} modoCorretor />}
         />
 
         <Card>

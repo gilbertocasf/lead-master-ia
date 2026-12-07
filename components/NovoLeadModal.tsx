@@ -8,6 +8,8 @@ interface NovoLeadModalProps {
   equipes: Equipe[];
   corretores: Corretor[];
   modoCaptador?: boolean;
+  /** Cadastro feito pelo próprio corretor: o lead fica com ele, na equipe dele. */
+  modoCorretor?: boolean;
 }
 
 interface ErroState {
@@ -27,7 +29,12 @@ const ESTADO_VAZIO = (primeiraEquipe: string) => ({
   corretor_id: "",
 });
 
-export function NovoLeadModal({ equipes, corretores, modoCaptador = false }: NovoLeadModalProps) {
+export function NovoLeadModal({
+  equipes,
+  corretores,
+  modoCaptador = false,
+  modoCorretor = false,
+}: NovoLeadModalProps) {
   const router = useRouter();
   const primeiraEquipe = equipes[0]?.id ?? "";
 
@@ -79,13 +86,14 @@ export function NovoLeadModal({ equipes, corretores, modoCaptador = false }: Nov
         nome: form.nome,
         telefone: form.telefone,
         origem: form.origem,
-        equipe_id: form.equipe_id,
         interesse: form.interesse || null,
         faixa_valor: form.faixa_valor || null,
       };
+      // O corretor não escolhe equipe: o servidor usa a equipe dele.
+      if (!modoCorretor) payload.equipe_id = form.equipe_id;
 
       // Cenário A: inclui corretor_id apenas se captador foi identificado
-      if (form.temCaptador && form.corretor_id) {
+      if (!modoCorretor && form.temCaptador && form.corretor_id) {
         payload.corretor_id = form.corretor_id;
       }
 
@@ -133,6 +141,10 @@ export function NovoLeadModal({ equipes, corretores, modoCaptador = false }: Nov
         return "Corretor inválido ou não pertence à equipe selecionada.";
       case "sem_equipe_disponivel":
         return "Nenhuma equipe ativa disponível.";
+      case "corretor_nao_vinculado":
+        return "Seu acesso ainda não está ligado a um corretor. Fale com o administrador.";
+      case "corretor_sem_equipe":
+        return "Você ainda não está em uma equipe. Fale com o seu gestor.";
       case "servico_indisponivel":
         return "Serviço indisponível. Chave de serviço não configurada no servidor.";
       case "erro_rede":
@@ -206,6 +218,11 @@ export function NovoLeadModal({ equipes, corretores, modoCaptador = false }: Nov
                   <p className="font-medium text-warn">
                     Telefone já cadastrado nas últimas 24h
                   </p>
+                  {modoCorretor && (
+                    <p className="mt-1 text-ink-muted">
+                      Esse cliente já entrou no sistema. Fale com o seu gestor.
+                    </p>
+                  )}
                   {erro.lead_existente && (
                     <p className="mt-1 text-ink-muted">
                       Lead existente:{" "}
@@ -254,8 +271,8 @@ export function NovoLeadModal({ equipes, corretores, modoCaptador = false }: Nov
                 />
               </div>
 
-              {/* Origem + Equipe */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {/* Origem + Equipe (no modo corretor, só a origem) */}
+              <div className={`grid grid-cols-1 gap-3 ${modoCorretor ? "" : "sm:grid-cols-2"}`}>
                 <div>
                   <label className="mb-1.5 block text-xs font-medium text-ink-muted">
                     Origem *
@@ -271,6 +288,7 @@ export function NovoLeadModal({ equipes, corretores, modoCaptador = false }: Nov
                     <option value="Outro">Outro</option>
                   </select>
                 </div>
+                {!modoCorretor && (
                 <div>
                   <label className="mb-1.5 block text-xs font-medium text-ink-muted">
                     Equipe *
@@ -294,6 +312,7 @@ export function NovoLeadModal({ equipes, corretores, modoCaptador = false }: Nov
                     </select>
                   )}
                 </div>
+                )}
               </div>
 
               {/* Interesse */}
@@ -324,8 +343,8 @@ export function NovoLeadModal({ equipes, corretores, modoCaptador = false }: Nov
                 />
               </div>
 
-              {/* ── Cenário A: captador conhecido (oculto no modo captador) ── */}
-              {!modoCaptador && (
+              {/* ── Cenário A: captador conhecido (oculto nos modos captador e corretor) ── */}
+              {!modoCaptador && !modoCorretor && (
                 <div className="rounded-xl border border-base-border bg-base-raised/40 px-4 py-3">
                   <label className="flex cursor-pointer items-start gap-3">
                     <input
@@ -375,7 +394,12 @@ export function NovoLeadModal({ equipes, corretores, modoCaptador = false }: Nov
               )}
 
               {/* Nota: distribuição automática */}
-              {modoCaptador ? (
+              {modoCorretor ? (
+                <p className="text-xs text-ink-faint">
+                  O lead fica com você e já aparece na sua lista. Cadastrar um
+                  cliente seu não tira a sua vez no plantão.
+                </p>
+              ) : modoCaptador ? (
                 <p className="text-xs text-ink-faint">
                   Lead será distribuído automaticamente ao próximo corretor de
                   plantão da equipe. Você ficará registrado como captador.

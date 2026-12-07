@@ -20,12 +20,22 @@ import {
 //   trocar       { equipe_id, data, sai_id, entra_id, data_volta? }
 //                quem estava de plantão passa o dia para outro (e, se informado,
 //                recebe de volta o plantão do outro em data_volta)
-//   montar_mes   { equipe_id, mes, semana[7][] }            escala do mês pelo dia da semana
-//                (semana[0] = domingo … semana[6] = sábado); só dias de hoje em diante
+//   montar_mes   { equipe_id, mes, semana[7][], meses? }    escala pelo dia da semana
+//                (semana[0] = domingo … semana[6] = sábado); só dias de hoje em diante.
+//                meses (1 a 12, padrão 1): quantos meses, a partir de mes, recebem a escala
 // Quem pode: administrador (qualquer equipe) e gestor (só a própria equipe).
 // Dias que já passaram não mudam.
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_MESES = 12;
+const LOTE_INSERT = 1000;
+
+/** "2026-12" + 1 → "2027-01" */
+function somarMeses(mes: string, n: number): string {
+  const [a, m] = mes.split("-").map(Number);
+  const total = a * 12 + (m - 1) + n;
+  return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, "0")}`;
+}
 
 type AdminClient = ReturnType<typeof createSupabaseAdmin>;
 
@@ -37,33 +47,40 @@ function listaDeIds(v: unknown): string[] | null {
   return Array.from(new Set(v as string[]));
 }
 
-/** Troca a escala da equipe nos dias informados pela lista nova de cada dia. */
+/**
+ * Troca a escala da equipe nos dias informados pela lista nova de cada dia.
+ * Com `intervalo` (dias seguidos, como no "Montar"), apaga pelo intervalo de
+ * datas em vez de listar cada dia: um ano inteiro não cabe numa URL.
+ */
 async function substituirDias(
   admin: AdminClient,
   imobiliariaId: string,
   equipeId: string,
   idsDaEquipe: string[],
   dias: { data: string; ids: string[] }[],
-  usuarioId: string
+  usuarioId: string,
+  intervalo?: { de: string; ate: string }
 ) {
   const datas = dias.map((d) => d.data);
 
-  const { error: e1 } = await admin
+  let q1 = admin
     .from("escala_plantao")
     .delete()
     .eq("imobiliaria_id", imobiliariaId)
-    .eq("equipe_id", equipeId)
-    .in("data", datas);
+    .eq("equipe_id", equipeId);
+  q1 = intervalo ? q1.gte("data", intervalo.de).lte("data", intervalo.ate) : q1.in("data", datas);
+  const { error: e1 } = await q1;
   if (e1) return e1;
 
   // Corretor que mudou de equipe pode ter ficado escalado pela equipe antiga.
   if (idsDaEquipe.length > 0) {
-    const { error: e2 } = await admin
+    let q2 = admin
       .from("escala_plantao")
       .delete()
       .eq("imobiliaria_id", imobiliariaId)
-      .in("corretor_id", idsDaEquipe)
-      .in("data", datas);
+      .in("corretor_id", idsDaEquipe);
+    q2 = intervalo ? q2.gte("data", intervalo.de).lte("data", intervalo.ate) : q2.in("data", datas);
+    const { error: e2 } = await q2;
     if (e2) return e2;
   }
 
@@ -76,9 +93,11 @@ async function substituirDias(
       criado_por: usuarioId,
     }))
   );
-  if (linhas.length === 0) return null;
-  const { error: e3 } = await admin.from("escala_plantao").insert(linhas);
-  return e3 ?? null;
+  for (let i = 0; i < linhas.length; i += LOTE_INSERT) {
+    const { error: e3 } = await admin.from("escala_plantao").insert(linhas.slice(i, i + LOTE_INSERT));
+    if (e3) return e3;
+  }
+  return null;
 }
 
 async function escaladosNoDia(admin: AdminClient, equipeId: string, data: string) {
@@ -162,6 +181,7 @@ export async function POST(req: NextRequest) {
 
   // 4. Monta a lista nova de cada dia
   let dias: { data: string; ids: string[] }[] = [];
+  let intervalo: { de: string; ate: string } | undefined;
 
   if (acao === "definir_dia") {
     const data = typeof body.data === "string" ? body.data : "";
@@ -208,18 +228,26 @@ export async function POST(req: NextRequest) {
       if (!todosDaEquipe(ids)) return erro("corretor_fora_da_equipe", 400);
       porDia.push(ids);
     }
-    for (let d = 1; d <= diasNoMes(mes); d++) {
-      const data = `${mes}-${String(d).padStart(2, "0")}`;
-      if (data < hoje) continue;
-      dias.push({ data, ids: porDia[diaDaSemana(data)] });
+    const meses = body.meses === undefined ? 1 : body.meses;
+    if (typeof meses !== "number" || !Number.isInteger(meses) || meses < 1 || meses > MAX_MESES) {
+      return erro("payload_invalido", 400);
+    }
+    for (let k = 0; k < meses; k++) {
+      const m = somarMeses(mes, k);
+      for (let d = 1; d <= diasNoMes(m); d++) {
+        const data = `${m}-${String(d).padStart(2, "0")}`;
+        if (data < hoje) continue;
+        dias.push({ data, ids: porDia[diaDaSemana(data)] });
+      }
     }
     if (dias.length === 0) return erro("mes_ja_passou", 409);
+    intervalo = { de: dias[0].data, ate: dias[dias.length - 1].data };
   } else {
     return erro("acao_invalida", 400);
   }
 
   // 5. Grava
-  const erroGravar = await substituirDias(admin, imobiliariaId, equipeId, idsDaEquipe, dias, usuarioId);
+  const erroGravar = await substituirDias(admin, imobiliariaId, equipeId, idsDaEquipe, dias, usuarioId, intervalo);
   if (erroGravar) {
     if (funcaoAusente(erroGravar)) return erro("migration_pendente", 503);
     console.error("[POST /api/escala] gravar:", erroGravar.code, erroGravar.message);

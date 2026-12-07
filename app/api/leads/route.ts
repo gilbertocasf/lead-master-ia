@@ -78,11 +78,6 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Corretor comum não cadastra lead — admin, gestor e captador podem
-  if (usuario.role === "corretor") {
-    return NextResponse.json({ erro: "sem_permissao" }, { status: 403 });
-  }
-
   // 3. Validar payload
   let body: Record<string, unknown>;
   try {
@@ -133,7 +128,8 @@ export async function POST(req: NextRequest) {
   //    Admin   → equipe_id do payload; corretor_id do payload (Cenário A)
   //    Gestor  → equipe_id forçada para usuarios.equipe_id; corretor da própria equipe (Cenário A)
   //    Captador → captador_id = usuarios.id; corretor_id SEMPRE null (sem Cenário A)
-  //    Corretor → bloqueado acima (retorna 403)
+  //    Corretor → o lead fica com ele mesmo, na equipe dele (ignora equipe e
+  //               corretor do payload) e não conta como a vez dele no rodízio
   let admin: ReturnType<typeof createSupabaseAdmin>;
   try {
     admin = createSupabaseAdmin();
@@ -148,8 +144,38 @@ export async function POST(req: NextRequest) {
   let equipe_id: string | null = equipe_id_payload;
   let corretor_id: string | null = null;
   let captador_id: string | null = null;
+  const proprioCorretor = usuario.role === "corretor";
+  // Vez no rodízio antes do cadastro (só no cadastro feito pelo próprio corretor)
+  let vezAnterior: { corretor: string | null; equipe: string | null } | null = null;
 
-  if (usuario.role === "gestor") {
+  if (proprioCorretor) {
+    const { data: eu } = await admin
+      .from("corretores")
+      .select("id, equipe_id, ultimo_lead_recebido_em")
+      .eq("usuario_id", usuario.id)
+      .eq("imobiliaria_id", usuario.imobiliaria_id)
+      .eq("ativo", true)
+      .maybeSingle();
+    if (!eu) {
+      return NextResponse.json({ erro: "corretor_nao_vinculado" }, { status: 403 });
+    }
+    if (!eu.equipe_id) {
+      return NextResponse.json({ erro: "corretor_sem_equipe" }, { status: 403 });
+    }
+    corretor_id = String(eu.id);
+    equipe_id = String(eu.equipe_id);
+
+    const { data: eq } = await admin
+      .from("equipes")
+      .select("ultimo_lead_recebido_em")
+      .eq("id", equipe_id)
+      .maybeSingle();
+    vezAnterior = {
+      corretor: (eu.ultimo_lead_recebido_em as string | null) ?? null,
+      equipe: (eq?.ultimo_lead_recebido_em as string | null) ?? null,
+    };
+
+  } else if (usuario.role === "gestor") {
     if (!usuario.equipe_id) {
       return NextResponse.json({ erro: "gestor_sem_equipe" }, { status: 403 });
     }
@@ -240,8 +266,11 @@ export async function POST(req: NextRequest) {
 
   // 5. Tratar duplicata
   if (result.status === "duplicata") {
+    // O corretor só enxerga os próprios leads: não mostra o nome do lead que já existe.
     return NextResponse.json(
-      { erro: "duplicata", lead_existente: result.lead_existente },
+      proprioCorretor
+        ? { erro: "duplicata" }
+        : { erro: "duplicata", lead_existente: result.lead_existente },
       { status: 409 }
     );
   }
@@ -254,11 +283,34 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // Lead que o próprio corretor cadastrou não conta como a vez dele (nem da
+  // equipe) no rodízio: devolve as marcas de "último lead recebido" ao que
+  // eram. Só desfaz se ninguém mexeu nelas depois (filtro pelo mesmo horário).
+  if (proprioCorretor && vezAnterior && result.lead.distribuido_em) {
+    const marca = result.lead.distribuido_em;
+    const [r1, r2] = await Promise.all([
+      admin
+        .from("corretores")
+        .update({ ultimo_lead_recebido_em: vezAnterior.corretor })
+        .eq("id", result.lead.corretor_id)
+        .eq("ultimo_lead_recebido_em", marca),
+      admin
+        .from("equipes")
+        .update({ ultimo_lead_recebido_em: vezAnterior.equipe })
+        .eq("id", result.lead.equipe_id)
+        .eq("ultimo_lead_recebido_em", marca),
+    ]);
+    if (r1.error || r2.error) {
+      console.error("[POST /api/leads] devolver vez no rodízio:", r1.error?.message ?? r2.error?.message);
+    }
+  }
+
   // 6. Notificar corretor por e-mail se o lead foi atribuído
   // Falha de e-mail NÃO impede o retorno de sucesso — lead já está criado.
+  // Quem cadastrou o próprio lead não precisa de aviso.
   let email_notificacao: EmailStatus | "nao_enviado" = "nao_enviado";
 
-  if (result.lead.corretor_id) {
+  if (result.lead.corretor_id && !proprioCorretor) {
     const { data: corretorData } = await admin
       .from("corretores")
       .select("email")

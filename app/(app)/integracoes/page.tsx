@@ -12,6 +12,7 @@ import { createSupabaseServer } from "@/lib/supabase-server";
 import { isMockMode } from "@/lib/supabase";
 import { ehOperadorInterno } from "@/lib/operador-interno";
 import { funcaoAusente } from "@/lib/rpc";
+import { configDaPagina, listarFormulariosDaPagina, obterConfigMeta } from "@/lib/meta";
 
 export const dynamic = "force-dynamic";
 
@@ -183,7 +184,7 @@ export default async function IntegracoesPage() {
       .order("recebido_em", { ascending: false })
       .limit(50),
     admin.from("equipes").select("id, nome").eq("imobiliaria_id", imob).eq("ativo", true).order("nome"),
-    admin.from("integracoes_meta").select("page_id, page_nome").eq("imobiliaria_id", imob),
+    admin.from("integracoes_meta").select("page_id, page_nome, ativo").eq("imobiliaria_id", imob),
   ]);
 
   const erros = [rotRes.error, eventosRes.error, paginasRes.error];
@@ -241,6 +242,36 @@ export default async function IntegracoesPage() {
   );
 
   const obrigatoriasOk = VARIAVEIS.filter((v) => v.obrigatoria).every((v) => configurado[v.nome]);
+
+  // Formulários ativos de cada Página conectada, direto da Meta. Todos entram
+  // sozinhos; aqui só mostramos para onde vai cada um.
+  const configMeta = obterConfigMeta();
+  const paginasConectadas = (paginasRes.data ?? [])
+    .filter((p) => p.ativo !== false)
+    .map((p) => ({ pageId: String(p.page_id), nome: p.page_nome ? String(p.page_nome) : null }));
+  const formulariosPorPagina = await Promise.all(
+    paginasConectadas.map(async (p) => {
+      if (!configMeta.accessToken || !configMeta.appSecret) return { ...p, formularios: null };
+      try {
+        const cfg = await configDaPagina(p.pageId, configMeta, { timeoutMs: 4000 });
+        const r = await listarFormulariosDaPagina(p.pageId, cfg, { maxPaginas: 2 });
+        return {
+          ...p,
+          formularios: r.formularios
+            .filter((f) => (f.status ?? "").toUpperCase() === "ACTIVE")
+            .map((f) => ({ id: f.id, nome: f.nome })),
+        };
+      } catch {
+        return { ...p, formularios: null };
+      }
+    })
+  );
+  const destinoDoFormulario = (pageId: string, formId: string): string => {
+    const ativos = roteamentos.filter((r) => r.ativo && r.page_id === pageId);
+    const regra = ativos.find((r) => r.form_id === formId) ?? ativos.find((r) => r.form_id === null);
+    if (!regra) return "Rodízio entre as equipes";
+    return nomeEquipe.get(regra.equipe_id) ?? "Rodízio entre as equipes (equipe inativa)";
+  };
 
   return (
     <>
@@ -302,22 +333,61 @@ export default async function IntegracoesPage() {
             title={obrigatoriasOk ? "Integração ativa" : "Integração em configuração pela equipe Lead Master"}
             subtitle={
               obrigatoriasOk
-                ? "Os leads dos formulários vinculados abaixo entram automaticamente no Lead Master."
-                : "Você já pode cadastrar os vínculos abaixo; os leads começam a chegar quando a configuração for concluída."
+                ? "Os leads de todos os formulários das Páginas conectadas entram sozinhos no Lead Master, inclusive os formulários criados depois. Não é preciso cadastrar nada."
+                : "Os leads começam a chegar sozinhos quando a equipe Lead Master concluir a configuração."
             }
           />
         </Card>
       )}
 
-      {/* (b) Vínculos */}
+      {/* (b) Formulários encontrados na Meta */}
       <Card className="mt-6">
         <CardHeader
-          title="Vínculos Página/formulário → equipe"
-          subtitle="Cada formulário envia seus leads para a equipe escolhida. Sem ID de formulário, vale como regra padrão da Página."
+          title="Formulários encontrados na Meta"
+          subtitle="Formulários ativos das Páginas conectadas e a equipe que recebe os leads de cada um. A lista se atualiza sozinha."
+        />
+        {formulariosPorPagina.length === 0 ? (
+          <div className="px-5 py-8 text-center text-sm text-ink-faint">
+            Nenhuma Página conectada ainda. Depois que a Página der o acesso, a equipe Lead Master faz a conexão.
+          </div>
+        ) : (
+          <div className="divide-y divide-base-border">
+            {formulariosPorPagina.map((p) => (
+              <div key={p.pageId} className="px-5 py-4">
+                <div className="text-sm font-semibold text-ink">
+                  {p.nome ?? "Página sem nome"} <span className="tnum text-xs font-normal text-ink-faint">{p.pageId}</span>
+                </div>
+                {p.formularios === null ? (
+                  <p className="mt-1 text-xs text-warn">Não foi possível consultar a Meta agora. Recarregue a página em instantes.</p>
+                ) : p.formularios.length === 0 ? (
+                  <p className="mt-1 text-xs text-ink-faint">Nenhum formulário ativo nesta Página.</p>
+                ) : (
+                  <ul className="mt-2 space-y-1.5">
+                    {p.formularios.slice(0, 200).map((f) => (
+                      <li key={f.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-0.5 text-sm">
+                        <span className="min-w-0 text-ink">
+                          {f.nome ?? "Sem nome"} <span className="tnum text-xs text-ink-faint">{f.id}</span>
+                        </span>
+                        <span className="text-xs text-ink-muted">{destinoDoFormulario(p.pageId, f.id)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      {/* (c) Vínculos */}
+      <Card className="mt-6">
+        <CardHeader
+          title="Equipe por formulário (opcional)"
+          subtitle="Sem vínculo, os leads vão para o rodízio entre as equipes. Para mandar tudo de uma Página para uma equipe, deixe o ID do formulário vazio (regra padrão). Para um formulário específico, copie o número dele da lista acima."
         />
         {roteamentos.length === 0 ? (
           <div className="px-5 py-8 text-center text-sm text-ink-faint">
-            Nenhum vínculo cadastrado. Sem vínculo, os leads da Meta não têm equipe definida.
+            Nenhum vínculo. Os leads da Meta vão para o rodízio entre as equipes.
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -363,7 +433,7 @@ export default async function IntegracoesPage() {
         <NovoRoteamentoForm equipes={equipes} />
       </Card>
 
-      {/* (c) Eventos recentes */}
+      {/* (d) Eventos recentes */}
       <Card className="mt-6">
         <CardHeader title="Eventos recentes" subtitle="Últimos 50 avisos recebidos da Meta." />
         <div className="flex flex-wrap gap-2 border-b border-base-border px-5 py-3">
@@ -446,16 +516,32 @@ export default async function IntegracoesPage() {
           {operador && (
             <li>No painel da Meta, cadastre a URL do webhook e o mesmo META_VERIFY_TOKEN, assinando o campo leadgen do objeto Page.</li>
           )}
-          <li>
-            Instale o app na Página: <code className="text-ink">POST /&#123;page-id&#125;/subscribed_apps</code> com{" "}
-            <code className="text-ink">subscribed_fields=leadgen</code>, usando o token da Página. Sem essa instalação a
-            Meta não envia os avisos de lead dessa Página.
-          </li>
-          <li>
-            {operador
-              ? "Cadastre aqui o vínculo de cada Página (e formulário) com a equipe que atenderá os leads. Página nova só pode ser cadastrada por operador interno."
-              : "Cadastre aqui o vínculo de cada Página liberada (e formulário) com a equipe que atenderá os leads."}
-          </li>
+          {operador && (
+            <li>
+              Inclua no META_ACCESS_TOKEN um token com acesso à Página (token de usuário com acesso de Anúncios, ou o
+              token da Página). Vários tokens podem ir separados por vírgula.
+            </li>
+          )}
+          {operador && (
+            <li>
+              Instale o app na Página: <code className="text-ink">POST /&#123;page-id&#125;/subscribed_apps</code> com{" "}
+              <code className="text-ink">subscribed_fields=leadgen</code>, usando o token da Página. Sem essa instalação a
+              Meta não envia os avisos de lead dessa Página (a busca a cada 5 minutos continua funcionando).
+            </li>
+          )}
+          {operador ? (
+            <li>
+              Conecte a Página em &quot;Equipe por formulário&quot;, com o ID da Página e o ID do formulário vazio (regra
+              padrão). Para os leads irem para o rodízio, remova esse vínculo depois: a Página continua conectada.
+              Página nova só pode ser cadastrada por operador interno.
+            </li>
+          ) : (
+            <li>
+              Quem faz os anúncios dá acesso de Anúncios na Página ao perfil da equipe Lead Master (há um tutorial
+              para isso). A equipe Lead Master conecta a Página e todos os formulários passam a entrar sozinhos.
+            </li>
+          )}
+          <li>Se quiser, escolha a equipe de algum formulário em &quot;Equipe por formulário&quot;.</li>
           <li>Envie um lead de teste pela ferramenta de testes da Meta e confira o evento na lista acima.</li>
         </ol>
         <p className="border-t border-base-border px-5 py-3 text-xs text-ink-faint">

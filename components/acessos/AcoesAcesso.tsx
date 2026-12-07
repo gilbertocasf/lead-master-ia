@@ -167,7 +167,7 @@ export function AcoesAcesso({
             </div>
             <div>
               <label htmlFor={`ed-role-${acesso.id}`} className={rotuloCls}>
-                Papel
+                Função
               </label>
               <select
                 id={`ed-role-${acesso.id}`}
@@ -188,7 +188,7 @@ export function AcoesAcesso({
               </select>
               {papelFixo && (
                 <p className="mt-1 text-[11px] text-ink-faint">
-                  O papel de corretor não muda por aqui: desative este acesso e crie outro.
+                  A função de corretor não muda por aqui: desative este acesso e crie outro.
                 </p>
               )}
             </div>

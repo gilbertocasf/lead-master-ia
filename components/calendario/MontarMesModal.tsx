@@ -77,6 +77,12 @@ export function MontarMesModal({
     );
   }
 
+  function desmarcarTudo() {
+    setSemana(Array.from({ length: 7 }, () => new Set<string>()));
+  }
+
+  const totalMarcados = semana.reduce((n, s) => n + s.size, 0);
+
   async function salvar() {
     setErro(null);
     setSalvando(true);
@@ -145,6 +151,22 @@ export function MontarMesModal({
               {erro && (
                 <div className="rounded-xl border border-loss/30 bg-loss/10 px-4 py-3 text-sm text-loss">{erro}</div>
               )}
+
+              <div className="flex items-center justify-between gap-3">
+                <p className="tnum text-xs text-ink-muted">
+                  {totalMarcados === 0
+                    ? "Nenhum quadrinho marcado"
+                    : `${totalMarcados} ${totalMarcados === 1 ? "quadrinho marcado" : "quadrinhos marcados"}`}
+                </p>
+                <button
+                  type="button"
+                  onClick={desmarcarTudo}
+                  disabled={salvando || totalMarcados === 0}
+                  className="rounded-lg border border-base-border px-3 py-1.5 text-xs font-medium text-ink-muted hover:text-ink disabled:opacity-50"
+                >
+                  Desmarcar tudo
+                </button>
+              </div>
 
               <div className="overflow-x-auto rounded-xl border border-base-border">
                 <table className="w-full min-w-[520px] text-sm">

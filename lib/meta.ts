@@ -510,6 +510,166 @@ export async function listarLeadsDoFormulario(
 }
 
 // ─────────────────────────────────────────────────────────────────────
+// Token de cada Página e formulários da Página
+// ─────────────────────────────────────────────────────────────────────
+
+/**
+ * META_ACCESS_TOKEN aceita mais de um token, separados por vírgula, ponto e
+ * vírgula ou espaço: um token de Página para cada Página, ou um token de
+ * usuário que tenha acesso de Anúncios em várias Páginas.
+ */
+export function tokensConfigurados(config: ConfigMeta): string[] {
+  if (!config.accessToken) return [];
+  const lista = config.accessToken
+    .split(/[\s,;]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+  return Array.from(new Set(lista));
+}
+
+const VALIDADE_TOKEN_PAGINA_MS = 30 * 60 * 1000;
+const tokenPorPagina = new Map<string, { token: string; expira: number }>();
+
+/**
+ * Devolve a configuração com o token certo para a Página:
+ *   1. token de usuário com acesso à Página → pede o token da própria Página;
+ *   2. senão, o primeiro token configurado que consegue ler os formulários dela.
+ * Com um único token configurado e nenhum teste bem-sucedido, devolve esse
+ * token mesmo (o erro real aparece na leitura seguinte). Erros transitórios
+ * são repassados para quem chamou tentar de novo.
+ */
+export async function configDaPagina(
+  pageId: string,
+  config: ConfigMeta,
+  opcoes: { timeoutMs?: number } = {}
+): Promise<ConfigMeta> {
+  if (!idMetaValido(pageId)) {
+    throw new MetaApiErro("permanente", "page_id_invalido", null, null, null);
+  }
+  const { secret } = exigirCredenciais(config);
+  const tokens = tokensConfigurados(config);
+  const timeoutMs = opcoes.timeoutMs ?? 6000;
+
+  const guardado = tokenPorPagina.get(pageId);
+  if (guardado && guardado.expira > Date.now()) {
+    return { ...config, accessToken: guardado.token };
+  }
+  const guardar = (token: string): ConfigMeta => {
+    tokenPorPagina.set(pageId, { token, expira: Date.now() + VALIDADE_TOKEN_PAGINA_MS });
+    if (tokenPorPagina.size > 500) tokenPorPagina.clear();
+    return { ...config, accessToken: token };
+  };
+  const repassarSeTransitorio = (err: unknown) => {
+    if (err instanceof MetaApiErro && err.tipo === "transitorio") throw err;
+  };
+
+  for (const token of tokens) {
+    // 1. Token de usuário: troca pelo token da Página.
+    try {
+      const url = new URL(`${GRAPH_ORIGEM}/${config.versao}/${pageId}`);
+      url.searchParams.set("fields", "access_token");
+      aplicarCredenciais(url, token, secret);
+      const corpo = await getGraph(url, timeoutMs);
+      const tokenPagina =
+        ehObjeto(corpo) && typeof corpo.access_token === "string" ? corpo.access_token.trim() : "";
+      if (tokenPagina) return guardar(tokenPagina);
+    } catch (err) {
+      repassarSeTransitorio(err);
+    }
+    // 2. Token que já serve para a Página: testa a leitura dos formulários.
+    try {
+      const url = new URL(`${GRAPH_ORIGEM}/${config.versao}/${pageId}/leadgen_forms`);
+      url.searchParams.set("fields", "id");
+      url.searchParams.set("limit", "1");
+      aplicarCredenciais(url, token, secret);
+      await getGraph(url, timeoutMs);
+      return guardar(token);
+    } catch (err) {
+      repassarSeTransitorio(err);
+    }
+  }
+
+  if (tokens.length === 1) return { ...config, accessToken: tokens[0] };
+  throw new MetaApiErro("permissao", "nenhum_token_com_acesso_a_pagina", null, null, null);
+}
+
+export interface FormularioMeta {
+  id: string;
+  nome: string | null;
+  /** ACTIVE, ARCHIVED, DELETED, DRAFT… (como a Meta devolve). */
+  status: string | null;
+  criado_em: string | null;
+}
+
+/**
+ * GET /{versão}/{page_id}/leadgen_forms: todos os formulários de lead da
+ * Página, do mais novo para o mais antigo. Use com o token da Página
+ * (configDaPagina).
+ */
+export async function listarFormulariosDaPagina(
+  pageId: string,
+  config: ConfigMeta,
+  opcoes: { maxPaginas?: number; prazoFinal?: number } = {}
+): Promise<{ formularios: FormularioMeta[]; truncado: boolean }> {
+  if (!idMetaValido(pageId)) {
+    throw new MetaApiErro("permanente", "page_id_invalido", null, null, null);
+  }
+  const { token, secret } = exigirCredenciais(config);
+  const maxPaginas = Math.max(1, Math.min(opcoes.maxPaginas ?? 5, 20));
+  const prazoFinal = opcoes.prazoFinal ?? Date.now() + 10000;
+
+  let url: URL | null = new URL(`${GRAPH_ORIGEM}/${config.versao}/${pageId}/leadgen_forms`);
+  url.searchParams.set("fields", "id,name,status,created_time");
+  url.searchParams.set("limit", "100");
+  aplicarCredenciais(url, token, secret);
+
+  const formularios: FormularioMeta[] = [];
+  const vistos = new Set<string>();
+  let paginas = 0;
+  let truncado = false;
+
+  while (url) {
+    const restante = prazoFinal - Date.now();
+    if (paginas >= maxPaginas || restante < TIMEOUT_MINIMO_MS) {
+      truncado = true;
+      break;
+    }
+    const corpo = await getGraph(url, restante);
+    paginas += 1;
+
+    if (ehObjeto(corpo) && Array.isArray(corpo.data)) {
+      for (const item of corpo.data) {
+        if (!ehObjeto(item)) continue;
+        const id = textoOuNull(item.id, 40);
+        if (!id || !idMetaValido(id) || vistos.has(id)) continue;
+        vistos.add(id);
+        formularios.push({
+          id,
+          nome: textoOuNull(item.name, 300),
+          status: textoOuNull(item.status, 40),
+          criado_em: textoOuNull(item.created_time, 40),
+        });
+      }
+    }
+
+    url = null;
+    if (ehObjeto(corpo) && ehObjeto(corpo.paging) && typeof corpo.paging.next === "string") {
+      try {
+        const proxima = new URL(corpo.paging.next);
+        if (proxima.protocol === "https:" && proxima.hostname === GRAPH_HOST) {
+          aplicarCredenciais(proxima, token, secret);
+          url = proxima;
+        }
+      } catch {
+        url = null;
+      }
+    }
+  }
+
+  return { formularios, truncado };
+}
+
+// ─────────────────────────────────────────────────────────────────────
 // Webhook — interpretação do aviso
 // ─────────────────────────────────────────────────────────────────────
 

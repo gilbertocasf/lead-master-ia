@@ -34,7 +34,7 @@ export default async function ContaPage() {
               <dd className="mt-0.5 break-all text-ink">{perfil?.email ?? "Não informado"}</dd>
             </div>
             <div>
-              <dt className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">Papel</dt>
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">Função</dt>
               <dd className="mt-0.5 text-ink">{perfil ? PAPEL[perfil.role] ?? perfil.role : "Não informado"}</dd>
             </div>
             <p className="pt-2 text-xs text-ink-faint">

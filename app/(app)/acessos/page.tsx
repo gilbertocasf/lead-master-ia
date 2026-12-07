@@ -121,7 +121,7 @@ export default async function AcessosPage() {
           </p>
           <p className="mt-1 text-xs text-ink-muted">
             Eles recebem leads, mas não conseguem ver nem atender pelo sistema. Clique em &quot;Novo acesso&quot;,
-            escolha o papel Corretor e selecione o nome.
+            escolha a função Corretor e selecione o nome.
           </p>
         </div>
       )}

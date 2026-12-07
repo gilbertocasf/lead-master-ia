@@ -136,7 +136,7 @@ export function NovoAcessoModal({
 
               <div>
                 <label htmlFor="acesso-role" className={rotuloCls}>
-                  Papel *
+                  Função *
                 </label>
                 <select
                   id="acesso-role"

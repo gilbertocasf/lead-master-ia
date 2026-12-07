@@ -6,9 +6,12 @@ import { hojeBrasilia, viradaDiariaEscala } from "@/lib/escala";
 import {
   MetaApiErro,
   compararTextoSeguro,
+  configDaPagina,
   idMetaValido,
+  listarFormulariosDaPagina,
   listarLeadsDoFormulario,
   obterConfigMeta,
+  type ConfigMeta,
 } from "@/lib/meta";
 import {
   gravarEventos,
@@ -23,8 +26,9 @@ import {
 // Authorization: Bearer ${CRON_SECRET} (a Vercel envia esse header nos crons).
 //   1. Reprocessa eventos recebido/erro vencidos (até 50).
 //   2. Distribui filas paradas (leads sem corretor em equipes ativas).
-//   3. Reconcilia as últimas 3 h de cada formulário mapeado (leads que a Meta
-//      não avisou ou cujo aviso se perdeu).
+//   3. Reconcilia as últimas 3 h de todos os formulários ativos de cada Página
+//      conectada, descobertos na Meta a cada rodada (leads que a Meta não avisou
+//      ou cujo aviso se perdeu). Não é preciso cadastrar formulário.
 // Resposta: resumo sem dados pessoais.
 
 export const dynamic = "force-dynamic";
@@ -35,7 +39,25 @@ const PRAZO_TOTAL_MS = 50000;
 const PRAZO_PENDENTES_MS = 20000;
 const PRAZO_FILAS_MS = 30000; // acumulado desde o início
 const JANELA_RECONCILIACAO_S = 3 * 60 * 60;
-const MAX_FORMULARIOS = 50;
+const MAX_FORMULARIOS = 60;
+// Por Página: os formulários mais novos são lidos em toda rodada; os demais
+// ativos entram numa fatia que gira a cada rodada.
+const FORMULARIOS_FIXOS_POR_PAGINA = 20;
+const FATIA_GIRATORIA = 20;
+
+interface AlvoReconciliacao {
+  formId: string;
+  pageId: string;
+  config: ConfigMeta;
+}
+
+async function alertarSemAcesso(pageId: string, err: MetaApiErro): Promise<void> {
+  await enviarAlerta(
+    "Sem acesso aos leads de uma Página da Meta",
+    `A leitura dos leads da Página ${pageId} falhou com ${err.codigoCurto()}. Confira se a Página ainda ` +
+      `dá acesso de Anúncios ao perfil da equipe Lead Master e se o META_ACCESS_TOKEN cobre essa Página.`
+  );
+}
 
 interface RpcFila {
   status?: string;
@@ -158,7 +180,12 @@ export async function GET(req: NextRequest) {
   }
 
   // ── 3. Reconciliação ────────────────────────────────────────────────
+  // Lê as últimas 3 h de TODOS os formulários ativos de cada Página conectada,
+  // descobertos na Meta a cada rodada (inclusive os criados depois), e também
+  // dos formulários vinculados a uma equipe. Ninguém precisa cadastrar formulário.
   const reconciliacao = {
+    paginas: 0,
+    formularios_encontrados: 0,
     formularios: 0,
     leads_lidos: 0,
     eventos_criados: 0,
@@ -173,56 +200,118 @@ export async function GET(req: NextRequest) {
   } else if (!config.accessToken || !config.appSecret) {
     avisos.push("reconciliacao_ignorada_meta_nao_configurada");
   } else {
-    const { data: regras, error: erroRegras } = await admin
-      .from("meta_roteamento")
-      .select("page_id, form_id")
-      .eq("ativo", true)
-      .not("form_id", "is", null);
+    const [integRes, regrasRes] = await Promise.all([
+      admin.from("integracoes_meta").select("page_id").eq("ativo", true),
+      admin
+        .from("meta_roteamento")
+        .select("page_id, form_id")
+        .eq("ativo", true)
+        .not("form_id", "is", null),
+    ]);
 
-    if (erroRegras) {
-      if (funcaoAusente(erroRegras)) {
+    if (integRes.error || regrasRes.error) {
+      if (funcaoAusente(integRes.error) || funcaoAusente(regrasRes.error)) {
         migrationPendente = true;
-        avisos.push("meta_roteamento_ausente");
+        avisos.push("integracao_meta_ausente");
       } else {
-        console.error("[cron meta] leitura meta_roteamento:", erroRegras.code, erroRegras.message);
-        avisos.push("falha_leitura_roteamento");
+        const e = integRes.error ?? regrasRes.error;
+        console.error("[cron meta] leitura de Páginas e vínculos:", e?.code, e?.message);
+        avisos.push("falha_leitura_integracoes");
       }
     } else {
-      // Só Páginas cadastradas e ativas.
-      const lista = ((regras ?? []) as { page_id: string; form_id: string | null }[]).filter(
-        (r) => idMetaValido(r.page_id) && idMetaValido(r.form_id)
+      const paginas = Array.from(
+        new Set(
+          ((integRes.data ?? []) as { page_id: string }[])
+            .map((i) => String(i.page_id))
+            .filter((p) => idMetaValido(p))
+        )
       );
-      const paginas = Array.from(new Set(lista.map((r) => r.page_id)));
-      const paginasAtivas = new Set<string>();
-      if (paginas.length > 0) {
-        const { data: integ, error: erroInteg } = await admin
-          .from("integracoes_meta")
-          .select("page_id")
-          .in("page_id", paginas)
-          .eq("ativo", true);
-        if (erroInteg) avisos.push("falha_leitura_integracoes");
-        for (const i of (integ ?? []) as { page_id: string }[]) paginasAtivas.add(String(i.page_id));
+      const vinculados = new Map<string, string[]>(); // page_id → formulários vinculados
+      for (const r of (regrasRes.data ?? []) as { page_id: string; form_id: string | null }[]) {
+        if (!idMetaValido(r.form_id)) continue;
+        const p = String(r.page_id);
+        const lista = vinculados.get(p) ?? [];
+        if (!lista.includes(r.form_id)) lista.push(r.form_id);
+        vinculados.set(p, lista);
       }
 
-      const formularios = new Map<string, string>(); // form_id → page_id
-      for (const r of lista) {
-        if (r.form_id && paginasAtivas.has(r.page_id) && !formularios.has(r.form_id)) {
-          formularios.set(r.form_id, r.page_id);
+      // Cada rodada lê os formulários mais novos de cada Página e mais uma
+      // fatia que gira entre os outros ainda ativos.
+      const rodada = Math.floor(Date.now() / (5 * 60 * 1000));
+      const fixos: AlvoReconciliacao[] = [];
+      const girando: AlvoReconciliacao[] = [];
+
+      for (const pageId of paginas) {
+        const restante = inicio + PRAZO_TOTAL_MS - Date.now();
+        if (restante < 12000) {
+          avisos.push("reconciliacao_interrompida_por_prazo");
+          break;
+        }
+
+        let configPagina: ConfigMeta;
+        try {
+          configPagina = await configDaPagina(pageId, config, { timeoutMs: 5000 });
+        } catch (err) {
+          reconciliacao.erros_graph += 1;
+          avisos.push("pagina_sem_acesso");
+          if (err instanceof MetaApiErro) {
+            console.warn("[cron meta] token da Página", pageId, err.codigoCurto());
+            if (err.tipo !== "transitorio") await alertarSemAcesso(pageId, err);
+          }
+          continue;
+        }
+        reconciliacao.paginas += 1;
+
+        let ativos: string[] = [];
+        try {
+          const r = await listarFormulariosDaPagina(pageId, configPagina, {
+            maxPaginas: 5,
+            prazoFinal: Date.now() + Math.min(10000, restante - 8000),
+          });
+          ativos = r.formularios
+            .filter((f) => (f.status ?? "").toUpperCase() === "ACTIVE")
+            .map((f) => f.id);
+          reconciliacao.formularios_encontrados += ativos.length;
+          if (r.truncado) avisos.push("lista_de_formularios_truncada");
+        } catch (err) {
+          // Sem a lista, segue só com os formulários vinculados.
+          reconciliacao.erros_graph += 1;
+          avisos.push("formularios_nao_listados");
+          if (err instanceof MetaApiErro) {
+            console.warn("[cron meta] formulários da Página", pageId, err.codigoCurto());
+            if (err.tipo === "token" || err.tipo === "permissao") await alertarSemAcesso(pageId, err);
+          }
+        }
+
+        const daPagina = Array.from(new Set([...(vinculados.get(pageId) ?? []), ...ativos]));
+        for (const formId of daPagina.slice(0, FORMULARIOS_FIXOS_POR_PAGINA)) {
+          fixos.push({ formId, pageId, config: configPagina });
+        }
+        const resto = daPagina.slice(FORMULARIOS_FIXOS_POR_PAGINA);
+        if (resto.length > 0) {
+          const corte = (rodada * FATIA_GIRATORIA) % resto.length;
+          for (const formId of [...resto.slice(corte), ...resto.slice(0, corte)]) {
+            girando.push({ formId, pageId, config: configPagina });
+          }
         }
       }
-      if (formularios.size > MAX_FORMULARIOS) avisos.push("reconciliacao_limitada_formularios");
+
+      const alvos = [...fixos, ...girando];
+      if (alvos.length > MAX_FORMULARIOS) avisos.push("reconciliacao_limitada_formularios");
 
       const desde = Math.floor(Date.now() / 1000) - JANELA_RECONCILIACAO_S;
       const novosEventos: NovoEventoMeta[] = [];
+      const paginasSemToken = new Set<string>();
 
-      for (const [formId, pageId] of Array.from(formularios).slice(0, MAX_FORMULARIOS)) {
+      for (const { formId, pageId, config: configPagina } of alvos.slice(0, MAX_FORMULARIOS)) {
+        if (paginasSemToken.has(pageId)) continue;
         const restante = inicio + PRAZO_TOTAL_MS - Date.now();
         if (restante < 8000) {
           avisos.push("reconciliacao_interrompida_por_prazo");
           break;
         }
         try {
-          const res = await listarLeadsDoFormulario(formId, desde, config, {
+          const res = await listarLeadsDoFormulario(formId, desde, configPagina, {
             maxPaginas: 5,
             limitePorPagina: 100,
             prazoFinal: Date.now() + Math.min(10000, restante - 6000),
@@ -252,13 +341,13 @@ export async function GET(req: NextRequest) {
           if (err instanceof MetaApiErro) {
             console.warn("[cron meta] reconciliação do formulário", formId, err.codigoCurto());
             if (err.tipo === "token") {
+              paginasSemToken.add(pageId);
               await enviarAlerta(
                 "Token de acesso da Meta inválido ou expirado",
-                `A reconciliação de leads falhou com ${err.codigoCurto()}. Gere um novo ` +
+                `A reconciliação de leads da Página ${pageId} falhou com ${err.codigoCurto()}. Gere um novo ` +
                   `META_ACCESS_TOKEN, atualize a variável na Vercel e faça um novo deploy.`
               );
               avisos.push("token_meta_invalido");
-              break;
             }
           } else {
             console.error("[cron meta] reconciliação: erro inesperado no formulário", formId);

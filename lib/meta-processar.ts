@@ -27,6 +27,7 @@ import {
   MetaApiErro,
   buscarLead,
   calcularProximaTentativa,
+  configDaPagina,
   mapearCamposLead,
   normalizarDataMeta,
   obterConfigMeta,
@@ -563,11 +564,14 @@ async function executarProcessamento(
     );
   }
 
-  // 5. Ler o lead na Graph API
+  // 5. Ler o lead na Graph API, com o token da Página do lead
   let lead: LeadMeta;
   try {
+    const configPagina = await configDaPagina(String(ev.page_id), config, {
+      timeoutMs: Math.max(1500, Math.min(4000, (prazoFinal - Date.now()) / 2)),
+    });
     const restante = prazoFinal - Date.now() - 1500;
-    lead = await buscarLead(ev.leadgen_id, config, {
+    lead = await buscarLead(ev.leadgen_id, configPagina, {
       timeoutMs: Math.max(1500, Math.min(TIMEOUT_GRAPH_MAX_MS, restante)),
     });
   } catch (err) {

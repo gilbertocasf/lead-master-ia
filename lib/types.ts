@@ -59,6 +59,7 @@ export interface Venda {
   imovel: string;
   vgv: number; // valor da venda em R$
   fechadoEm: string; // ISO
+  concluidaEm?: string | null; // quando o gestor concluiu a venda (conta no ranking a partir daí)
 }
 
 export interface RankingItem {

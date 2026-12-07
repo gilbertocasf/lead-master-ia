@@ -217,7 +217,7 @@ export async function fetchVendas(): Promise<Venda[]> {
   const { data, error } = await buscarTodas((de, ate) =>
     sb
       .from("vendas")
-      .select("id, corretor_id, lead_id, valor_vgv, data_venda, created_at")
+      .select("id, corretor_id, lead_id, valor_vgv, data_venda, created_at, concluida_em")
       // Só vendas concluídas pelo gestor contam no ranking e no VGV (migration 014)
       .not("concluida_em", "is", null)
       .order("data_venda", { ascending: false })
@@ -237,6 +237,7 @@ export async function fetchVendas(): Promise<Venda[]> {
     imovel: "",
     vgv: Number(row.valor_vgv ?? 0),
     fechadoEm: row.data_venda ?? row.created_at ?? new Date().toISOString(),
+    concluidaEm: row.concluida_em ?? null,
   }));
 }
 

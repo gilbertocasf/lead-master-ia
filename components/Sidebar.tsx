@@ -34,6 +34,8 @@ const NAV_ADMIN = [
 
 // Corretor e captador: só as telas do dia a dia (o calendário é só para consultar o plantão).
 const HREFS_RESTRITO = new Set(["/", "/leads", "/pipeline", "/calendario"]);
+// O corretor também vê o Ranking VGV, só com os números dele.
+const HREFS_CORRETOR = new Set([...HREFS_RESTRITO, "/ranking"]);
 
 export function Sidebar({
   open,
@@ -47,7 +49,9 @@ export function Sidebar({
   const pathname = usePathname();
 
   const nav =
-    profile?.role === "corretor" || profile?.role === "captador"
+    profile?.role === "corretor"
+      ? NAV_TODOS.filter((item) => HREFS_CORRETOR.has(item.href))
+      : profile?.role === "captador"
       ? NAV_TODOS.filter((item) => HREFS_RESTRITO.has(item.href))
       : profile?.role === "admin"
         ? [...NAV_TODOS, ...NAV_ADMIN]

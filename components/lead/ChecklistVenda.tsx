@@ -1,14 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { EstadoEtapa, EtapaChecklist } from "@/lib/checklist";
+import type { EstadoEtapa } from "@/lib/checklist";
 
 const MENSAGENS: Record<string, string> = {
   fora_de_ordem: "Marque as etapas na ordem: conclua a anterior primeiro.",
   desmarcar_fora_de_ordem: "Desmarque primeiro as etapas que vêm depois.",
-  ja_marcada: "Essa etapa já estava marcada. A página foi atualizada.",
-  ja_desmarcada: "Essa etapa já estava desmarcada. A página foi atualizada.",
   sem_permissao: "Você não pode alterar o checklist deste lead.",
   nao_autenticado: "Sua sessão expirou. Entre novamente.",
   erro_rede: "Sem conexão com o servidor. Confira a internet e tente de novo.",
@@ -31,45 +29,88 @@ function quandoCurto(iso: string): string {
 /**
  * Checklist da venda: etapas marcadas na ordem. Só a próxima etapa pode ser
  * marcada e só a última marcada pode ser desmarcada (o servidor confere).
+ *
+ * O checkbox muda na hora do clique; a gravação vai para o servidor em
+ * segundo plano, uma de cada vez e na ordem dos cliques. Se o servidor
+ * recusar, a etapa volta ao que era e aparece o aviso. Quando a fila
+ * esvazia, a página é atualizada para a linha do tempo mostrar as etapas.
  */
 export function ChecklistVenda({
   leadId,
-  etapas,
+  etapas: etapasServidor,
   podeMarcar,
+  autorAtual,
 }: {
   leadId: string;
   etapas: EstadoEtapa[];
   podeMarcar: boolean;
+  /** Nome de quem está usando, para mostrar na hora embaixo da etapa marcada */
+  autorAtual?: string | null;
 }) {
   const router = useRouter();
-  const [salvando, setSalvando] = useState<EtapaChecklist | null>(null);
+  const [etapas, setEtapas] = useState<EstadoEtapa[]>(etapasServidor);
+  const [gravando, setGravando] = useState(0);
   const [erro, setErro] = useState<string | null>(null);
+  // Fila de gravações: uma de cada vez, na ordem dos cliques
+  const fila = useRef<Promise<void>>(Promise.resolve());
+  const pendentes = useRef(0);
+
+  // Quando chega um estado novo do servidor, ele só substitui o da tela se
+  // não houver gravação pendente; assim um clique feito durante a
+  // atualização não "desmarca sozinho" por um instante.
+  const assinaturaServidor = etapasServidor.map((e) => `${e.id}:${e.marcado ? 1 : 0}`).join("|");
+  const [assinaturaVista, setAssinaturaVista] = useState(assinaturaServidor);
+  if (assinaturaServidor !== assinaturaVista) {
+    setAssinaturaVista(assinaturaServidor);
+    if (gravando === 0) setEtapas(etapasServidor);
+  }
 
   const feitas = etapas.filter((e) => e.marcado).length;
   const proxima = etapas.findIndex((e) => !e.marcado);
   const ultimaMarcada = proxima === -1 ? etapas.length - 1 : proxima - 1;
 
-  async function alternar(etapa: EstadoEtapa) {
+  function alternar(etapa: EstadoEtapa) {
     setErro(null);
-    setSalvando(etapa.id);
-    try {
-      const res = await fetch(`/api/leads/${leadId}/checklist`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ etapa: etapa.id, marcado: !etapa.marcado }),
-      });
-      const r = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setErro(mensagem(r.erro));
-        if (res.status === 409) router.refresh();
-        return;
+    const anterior = etapa;
+    const marcar = !etapa.marcado;
+    const nova: EstadoEtapa = {
+      ...etapa,
+      marcado: marcar,
+      quando: marcar ? new Date().toISOString() : null,
+      autor: marcar ? autorAtual ?? null : null,
+    };
+    // Muda na tela na hora
+    setEtapas((atual) => atual.map((e) => (e.id === etapa.id ? nova : e)));
+
+    pendentes.current += 1;
+    setGravando(pendentes.current);
+    fila.current = fila.current.then(async () => {
+      let ok = false;
+      try {
+        const res = await fetch(`/api/leads/${leadId}/checklist`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ etapa: etapa.id, marcado: marcar }),
+        });
+        if (res.ok) {
+          ok = true;
+        } else {
+          const r = await res.json().catch(() => ({}));
+          // Já estava como a pessoa queria (outra pessoa marcou antes): fica como está
+          if (r.erro === "ja_marcada" || r.erro === "ja_desmarcada") ok = true;
+          else setErro(mensagem(r.erro));
+        }
+      } catch {
+        setErro(mensagem("erro_rede"));
       }
-      router.refresh();
-    } catch {
-      setErro(mensagem("erro_rede"));
-    } finally {
-      setSalvando(null);
-    }
+      // Recusado: a etapa volta ao que era
+      if (!ok) setEtapas((atual) => atual.map((e) => (e.id === anterior.id ? anterior : e)));
+
+      pendentes.current -= 1;
+      setGravando(pendentes.current);
+      // Terminou a fila: atualiza a linha do tempo sem travar o checklist
+      if (pendentes.current === 0) router.refresh();
+    });
   }
 
   return (
@@ -78,6 +119,7 @@ export function ChecklistVenda({
         <div className="mb-1.5 flex items-center justify-between text-xs">
           <span className="text-ink-muted">Progresso</span>
           <span className="tnum font-semibold text-ink">
+            {gravando > 0 && <span className="mr-2 font-normal text-ink-faint">salvando…</span>}
             {feitas} de {etapas.length}
           </span>
         </div>
@@ -97,19 +139,18 @@ export function ChecklistVenda({
         {etapas.map((etapa, i) => {
           // Só a próxima pode ser marcada e só a última marcada pode ser desmarcada
           const liberada = podeMarcar && (i === proxima || i === ultimaMarcada);
-          const ocupado = salvando !== null;
           return (
             <li key={etapa.id}>
               <label
                 className={`flex items-start gap-3 rounded-xl px-2 py-2 ${
-                  liberada && !ocupado ? "cursor-pointer hover:bg-base-raised/50" : "cursor-default"
+                  liberada ? "cursor-pointer hover:bg-base-raised/50" : "cursor-default"
                 }`}
               >
                 <input
                   type="checkbox"
                   checked={etapa.marcado}
                   onChange={() => alternar(etapa)}
-                  disabled={!liberada || ocupado}
+                  disabled={!liberada}
                   className="mt-0.5 h-4 w-4 shrink-0 accent-win disabled:opacity-60"
                   aria-label={`${i + 1}. ${etapa.rotulo}`}
                 />
@@ -120,7 +161,6 @@ export function ChecklistVenda({
                     }`}
                   >
                     <span className="tnum text-ink-faint">{i + 1}.</span> {etapa.rotulo}
-                    {salvando === etapa.id && <span className="ml-2 text-xs text-ink-faint">salvando…</span>}
                   </span>
                   {etapa.marcado && etapa.quando && (
                     <span className="block text-[11px] text-ink-faint">

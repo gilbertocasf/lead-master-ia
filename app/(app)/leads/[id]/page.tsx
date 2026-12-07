@@ -392,7 +392,12 @@ export default async function LeadDetalhePage(props: { params: Promise<{ id: str
 
           <Card>
             <CardHeader title="Checklist da venda" subtitle="Marque cada etapa, na ordem, quando for concluída." />
-            <ChecklistVenda leadId={String(lead.id)} etapas={checklist} podeMarcar={podeOperar} />
+            <ChecklistVenda
+              leadId={String(lead.id)}
+              etapas={checklist}
+              podeMarcar={podeOperar}
+              autorAtual={usuario?.nome ?? null}
+            />
           </Card>
 
           {ehMeta && (

@@ -23,6 +23,7 @@ export const MENSAGENS: Record<string, string> = {
   email_ja_cadastrado: "Já existe um acesso com esse e-mail.",
   email_corretor_existente: "Já existe um corretor com esse e-mail. Escolha-o na lista de corretores.",
   nao_pode_desativar_a_si_mesmo: "Você não pode desativar o seu próprio acesso.",
+  nao_pode_excluir_a_si_mesmo: "Você não pode excluir o seu próprio acesso.",
   nao_pode_mudar_proprio_papel: "Você não pode mudar a sua própria função.",
   papel_corretor_fixo: "Para mudar a função de um corretor (ou tornar alguém corretor), desative este acesso e crie outro.",
   usuario_nao_encontrado: "Acesso não encontrado.",

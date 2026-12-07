@@ -136,3 +136,59 @@ export async function PATCH(
   revalidatePath("/corretores");
   return NextResponse.json({ ok: true });
 }
+
+// DELETE /api/usuarios/[id] → apaga o acesso de vez (só o administrador).
+// Apaga o login no Supabase Auth; a linha em usuarios vai junto (ON DELETE
+// CASCADE em auth_user_id). O que estava ligado ao acesso fica guardado e só
+// perde o vínculo (ON DELETE SET NULL): leads (captador_id), vendas,
+// histórico, escala e o cadastro de corretor (usuario_id), que volta para a
+// lista de corretores sem login. O corretor sai do plantão, como ao desativar.
+// Ninguém exclui o próprio acesso, então sempre sobra pelo menos um admin.
+export async function DELETE(
+  _req: NextRequest,
+  props: { params: Promise<{ id: string }> }
+) {
+  const { id } = await props.params;
+  if (!UUID_RE.test(id)) return erro("usuario_nao_encontrado", 404);
+
+  const ctx = await exigirAdmin();
+  if (ctx instanceof NextResponse) return ctx;
+  const { operador, admin } = ctx;
+
+  const { data: alvo } = await admin
+    .from("usuarios")
+    .select("id, auth_user_id")
+    .eq("id", id)
+    .eq("imobiliaria_id", operador.imobiliaria_id)
+    .maybeSingle();
+  if (!alvo) return erro("usuario_nao_encontrado", 404);
+  if (String(alvo.id) === operador.id) return erro("nao_pode_excluir_a_si_mesmo");
+
+  // Sem acesso ao sistema, não deve receber leads
+  await admin
+    .from("corretores")
+    .update({ em_plantao: false })
+    .eq("usuario_id", alvo.id)
+    .eq("imobiliaria_id", operador.imobiliaria_id);
+
+  const { error: erroAuth } = await admin.auth.admin.deleteUser(String(alvo.auth_user_id));
+  if (erroAuth && !/not.?found/i.test(erroAuth.message)) {
+    console.error("[DELETE /api/usuarios] auth:", erroAuth.message);
+    return erro("erro_interno", 500);
+  }
+
+  // Normalmente já foi junto com o login; garante caso o vínculo não apague.
+  const { error: erroLinha } = await admin
+    .from("usuarios")
+    .delete()
+    .eq("id", alvo.id)
+    .eq("imobiliaria_id", operador.imobiliaria_id);
+  if (erroLinha) {
+    console.error("[DELETE /api/usuarios] usuarios:", erroLinha.code, erroLinha.message);
+    return erro("erro_interno", 500);
+  }
+
+  revalidatePath("/acessos");
+  revalidatePath("/corretores");
+  return NextResponse.json({ ok: true });
+}

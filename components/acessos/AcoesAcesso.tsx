@@ -25,7 +25,7 @@ export interface AcessoLinha {
   ativo: boolean;
 }
 
-type Aberto = null | "editar" | "senha" | "desativar";
+type Aberto = null | "editar" | "senha" | "desativar" | "excluir";
 
 export function AcoesAcesso({
   acesso,
@@ -120,6 +120,25 @@ export function AcoesAcesso({
     }
   }
 
+  async function excluir() {
+    setErro(null);
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/usuarios/${acesso.id}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErro(mensagem(data.erro));
+        return;
+      }
+      setAberto(null);
+      router.refresh();
+    } catch {
+      setErro(mensagem("erro_rede"));
+    } finally {
+      setLoading(false);
+    }
+  }
+
   const botao =
     "rounded-lg border border-base-border px-2.5 py-1 text-xs font-medium text-ink-muted hover:border-action hover:text-action disabled:opacity-50";
   const papelFixo = acesso.role === "corretor";
@@ -146,6 +165,22 @@ export function AcoesAcesso({
             {loading ? "Reativando…" : "Reativar"}
           </button>
         ))}
+      {!ehVoceMesmo && (
+        <button
+          type="button"
+          onClick={() => abrir("excluir")}
+          title="Excluir acesso"
+          aria-label={`Excluir o acesso de ${acesso.nome}`}
+          className="rounded-lg border border-base-border px-2 py-1 text-ink-muted hover:border-loss hover:text-loss"
+        >
+          <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M3 6h18" />
+            <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+            <path d="M10 11v6M14 11v6" />
+          </svg>
+        </button>
+      )}
 
       {aberto === "editar" && (
         <Modal titulo="Editar acesso" subtitulo={acesso.email} onFechar={fechar}>
@@ -280,6 +315,38 @@ export function AcoesAcesso({
               </div>
             </form>
           )}
+        </Modal>
+      )}
+
+      {aberto === "excluir" && (
+        <Modal titulo="Excluir acesso" subtitulo={acesso.email} onFechar={fechar}>
+          {erro && <div className="rounded-xl border border-loss/30 bg-loss/10 px-4 py-3 text-sm text-loss">{erro}</div>}
+          <div className="space-y-2 text-sm text-ink-muted">
+            <p>
+              O acesso de <span className="font-medium text-ink">{acesso.nome}</span> será apagado de vez.{" "}
+              <span className="font-medium text-loss">Não dá para desfazer.</span>
+            </p>
+            <p>
+              Os leads, as vendas e o histórico continuam no sistema.
+              {acesso.role === "corretor" &&
+                " O cadastro de corretor também continua (com os leads e o ranking), sai do plantão e fica sem login: dá para criar um acesso novo para ele depois."}{" "}
+              O e-mail fica livre para um novo acesso.
+            </p>
+            <p className="text-xs text-ink-faint">Se for só por um tempo, prefira Desativar: dá para reativar depois.</p>
+          </div>
+          <div className="flex justify-end gap-2 pt-1">
+            <button type="button" onClick={fechar} disabled={loading} className="rounded-xl border border-base-border px-4 py-2 text-sm font-medium text-ink-muted hover:text-ink">
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={excluir}
+              disabled={loading}
+              className="rounded-xl bg-loss px-4 py-2 text-sm font-medium text-white hover:bg-loss/90 disabled:opacity-60"
+            >
+              {loading ? "Excluindo…" : "Excluir de vez"}
+            </button>
+          </div>
         </Modal>
       )}
 

@@ -6,11 +6,18 @@ import { PIPELINE_ORDER, STATUS_LABEL, LeadStatus } from "@/lib/types";
 import { StatusDropdown } from "@/components/pipeline/StatusDropdown";
 import { PipelineSlaBadge } from "@/components/pipeline/PipelineSlaBadge";
 import { StatusPill } from "@/components/ui/StatusPill";
+import { ExcluirLeadButton } from "@/components/pipeline/ExcluirLeadButton";
+import { isMockMode } from "@/lib/supabase";
+import type { Lead } from "@/lib/types";
 
 export const metadata = { title: "Pipeline" };
 
 // Cada coluna mostra os mais recentes; o restante fica na lista de leads.
 const LIMITE_COLUNA = 50;
+
+// Funil + Perdidos no fim: quem foi perdido continua visível para um novo contato no futuro.
+const COLUNAS: LeadStatus[] = [...PIPELINE_ORDER, "perdido"];
+const TITULO_COLUNA: Partial<Record<LeadStatus, string>> = { perdido: "Perdidos" };
 
 const COLUMN_ACCENT: Record<LeadStatus, string> = {
   novo: "#3B82F6",
@@ -22,7 +29,7 @@ const COLUMN_ACCENT: Record<LeadStatus, string> = {
 };
 
 export default async function PipelinePage() {
-  const { dados, usuario, semEquipe, semCorretorVinculado } =
+  const { dados, usuario, semEquipe, semCorretorVinculado, corretorId } =
     await fetchTudoEscopado();
 
   // Corretor sem vínculo
@@ -95,6 +102,16 @@ export default async function PipelinePage() {
     id ? dados.corretores.find((c) => c.id === id) ?? null : null;
   const getEquipe = (id: string) => dados.equipes.find((e) => e.id === id);
 
+  // Lixeira: administrador, gestor da equipe do lead e o corretor que está atendendo.
+  // A API confere de novo; aqui só decide se o botão aparece.
+  const podeExcluir = (lead: Lead) => {
+    if (isMockMode) return true;
+    if (usuario?.role === "admin") return true;
+    if (usuario?.role === "gestor") return Boolean(usuario.equipeId) && lead.equipeId === usuario.equipeId;
+    if (usuario?.role === "corretor") return Boolean(corretorId) && lead.corretorId === corretorId;
+    return false;
+  };
+
   const eyebrow = isCorretor ? "Meu pipeline" : isCaptador ? "Acompanhamento (leitura)" : "Acompanhamento";
   const descricao = isCorretor
     ? "Acompanhe o andamento das suas oportunidades e mova cada lead pelas etapas do funil."
@@ -107,7 +124,7 @@ export default async function PipelinePage() {
       <PageHeader eyebrow={eyebrow} title="Pipeline" description={descricao} />
 
       <div className="flex gap-4 overflow-x-auto pb-4">
-        {PIPELINE_ORDER.map((status) => {
+        {COLUNAS.map((status) => {
           const todos = leads.filter((l) => l.status === status);
           const cards = todos.slice(0, LIMITE_COLUNA);
           const ocultos = todos.length - cards.length;
@@ -117,7 +134,7 @@ export default async function PipelinePage() {
               <div className="mb-3 flex items-center justify-between rounded-xl border border-base-border bg-base-surface px-3 py-2.5">
                 <div className="flex items-center gap-2">
                   <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: accent }} />
-                  <span className="text-sm font-semibold text-ink">{STATUS_LABEL[status]}</span>
+                  <span className="text-sm font-semibold text-ink">{TITULO_COLUNA[status] ?? STATUS_LABEL[status]}</span>
                 </div>
                 <span className="tnum rounded-full bg-base-raised px-2 py-0.5 text-xs font-medium text-ink-muted">
                   {todos.length}
@@ -153,6 +170,11 @@ export default async function PipelinePage() {
                         <p className="mb-3 text-xs text-ink-muted">{lead.interesse}</p>
                       )}
                       {detalhes && <div className="mb-3 text-xs text-ink-faint">{detalhes}</div>}
+                      {lead.status === "perdido" && lead.motivoPerda && (
+                        <p className="mb-3 line-clamp-2 text-xs text-loss/90" title={lead.motivoPerda}>
+                          Motivo: {lead.motivoPerda}
+                        </p>
+                      )}
                       <div className="flex items-center justify-between border-t border-base-border pt-2.5">
                         {corretor ? (
                           <div className="flex items-center gap-2">
@@ -165,12 +187,15 @@ export default async function PipelinePage() {
                           <span className="text-xs text-warn">Aguardando distribuição</span>
                         )}
                       </div>
-                      <div className="mt-2.5 flex items-center justify-between gap-3">
+                      <div className="mt-2.5 flex items-center gap-2">
                         {isCaptador ? (
                           <StatusPill status={lead.status} />
                         ) : (
-                          <StatusDropdown leadId={lead.id} leadNome={lead.nome} statusAtual={lead.status} />
+                          <div className="min-w-0 flex-1">
+                            <StatusDropdown leadId={lead.id} leadNome={lead.nome} statusAtual={lead.status} />
+                          </div>
                         )}
+                        {podeExcluir(lead) && <ExcluirLeadButton leadId={lead.id} leadNome={lead.nome} />}
                       </div>
                       {lead.status === "novo" && (
                         <div className="mt-2">

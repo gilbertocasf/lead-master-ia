@@ -6,7 +6,7 @@ import { login } from "./actions";
 import PasswordInput from "./PasswordInput";
 
 export default async function LoginPage(props: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; aviso?: string }>;
 }) {
   const searchParams = await props.searchParams;
   // Mock mode (dev local sem Supabase): redireciona direto para o app.
@@ -21,6 +21,7 @@ export default async function LoginPage(props: {
   const errMsg = searchParams.error
     ? decodeURIComponent(searchParams.error)
     : null;
+  const pedirNovaSenha = searchParams.aviso === "nova_senha" && !errMsg;
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-base px-4">
@@ -37,6 +38,14 @@ export default async function LoginPage(props: {
           </div>
           <p className="mt-1 text-sm text-ink-faint">Acesso ao sistema</p>
         </div>
+
+        {/* Aviso: troca de senha exigida para quem já tinha acesso */}
+        {pedirNovaSenha && (
+          <div className="mb-4 rounded-xl border border-action/30 bg-action/10 px-4 py-3 text-sm text-ink">
+            Por segurança, todos precisam criar uma senha nova. Entre com a sua senha de sempre e, em seguida, o
+            sistema vai pedir a nova.
+          </div>
+        )}
 
         {/* Erro */}
         {errMsg && (

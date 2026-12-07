@@ -62,6 +62,24 @@ export async function middleware(request: NextRequest) {
 
   const { pathname } = request.nextUrl;
 
+  // Troca de senha exigida para quem já tinha acesso (marca "sair"): encerra a
+  // sessão em todos os aparelhos e leva para o login. Ao entrar de novo com a
+  // senha atual, a ação de login troca a marca para true e a pessoa cai em
+  // /primeiro-acesso para criar a senha nova.
+  if (user && user.app_metadata?.trocar_senha === "sair") {
+    if (pathname.startsWith("/api/")) {
+      return NextResponse.json({ erro: "trocar_senha" }, { status: 403 });
+    }
+    await supabase.auth.signOut();
+    if (pathname === "/login") return supabaseResponse;
+    const url = request.nextUrl.clone();
+    url.pathname = "/login";
+    url.search = "?aviso=nova_senha";
+    const resposta = NextResponse.redirect(url);
+    supabaseResponse.cookies.getAll().forEach((c) => resposta.cookies.set(c));
+    return resposta;
+  }
+
   // Usuário autenticado tentando acessar /login → redireciona para /.
   if (user && pathname === "/login") {
     const url = request.nextUrl.clone();

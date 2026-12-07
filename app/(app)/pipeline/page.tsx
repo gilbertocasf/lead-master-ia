@@ -171,10 +171,12 @@ export default async function PipelinePage() {
                         ) : (
                           <StatusDropdown leadId={lead.id} leadNome={lead.nome} statusAtual={lead.status} />
                         )}
-                        <div className="flex-shrink-0">
+                      </div>
+                      {lead.status === "novo" && (
+                        <div className="mt-2">
                           <PipelineSlaBadge lead={lead} />
                         </div>
-                      </div>
+                      )}
                     </div>
                   );
                 })}

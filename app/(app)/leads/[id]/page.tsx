@@ -13,6 +13,8 @@ import { AnotacaoForm } from "@/components/lead/AnotacaoForm";
 import { VendaModal, type VendaAtual } from "@/components/lead/VendaModal";
 import { RemoverVendaButton } from "@/components/lead/RemoverVendaButton";
 import { EditarLeadModal } from "@/components/lead/EditarLeadModal";
+import { ChecklistVenda } from "@/components/lead/ChecklistVenda";
+import { ehEventoChecklist, estadoDoChecklist, rotuloEtapa } from "@/lib/checklist";
 import { StatusDropdown } from "@/components/pipeline/StatusDropdown";
 
 export const dynamic = "force-dynamic";
@@ -204,6 +206,7 @@ export default async function LeadDetalhePage(props: { params: Promise<{ id: str
     criado_por: string | null;
     created_at: string;
   }[];
+  const checklist = estadoDoChecklist(historico);
   const equipeNome = equipeRes.data ? String((equipeRes.data as Dados).nome) : null;
   const corretorNome = corretorRes.data ? String((corretorRes.data as Dados).nome) : null;
 
@@ -387,6 +390,11 @@ export default async function LeadDetalhePage(props: { params: Promise<{ id: str
             </Card>
           )}
 
+          <Card>
+            <CardHeader title="Checklist da venda" subtitle="Marque cada etapa, na ordem, quando for concluída." />
+            <ChecklistVenda leadId={String(lead.id)} etapas={checklist} podeMarcar={podeOperar} />
+          </Card>
+
           {ehMeta && (
             <Card>
               <CardHeader title="Origem do anúncio" subtitle="Dados enviados pela Meta" />
@@ -447,13 +455,20 @@ export default async function LeadDetalhePage(props: { params: Promise<{ id: str
                 const detalhe = detalheEvento(ev.tipo_evento, ev.dados ?? {});
                 // Edição dos dados do lead: gravada como anotação com dados.edicao
                 const edicao = ev.tipo_evento === "anotacao" && ev.dados?.edicao === true;
+                // Etapa do checklist da venda: anotação com dados.checklist
+                const etapaChecklist = ev.tipo_evento === "anotacao" && ehEventoChecklist(ev.dados);
+                const etapaMarcada = etapaChecklist && ev.dados?.marcado === true;
                 const ultimo = i === historico.length - 1;
                 return (
                   <li key={ev.id} className="relative flex gap-4 pb-6 last:pb-0">
                     {!ultimo && <span className="absolute left-[5px] top-4 h-full w-px bg-base-border" aria-hidden />}
                     <span
                       className={`relative mt-1.5 h-[11px] w-[11px] shrink-0 rounded-full ring-4 ring-base-surface ${
-                        edicao
+                        etapaChecklist
+                          ? etapaMarcada
+                            ? "bg-win"
+                            : "bg-ink-faint"
+                          : edicao
                           ? "bg-ink-muted"
                           : ev.tipo_evento === "anotacao"
                           ? "bg-gold"
@@ -465,11 +480,19 @@ export default async function LeadDetalhePage(props: { params: Promise<{ id: str
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                         <span className="text-sm font-medium text-ink">
-                          {edicao ? "Dados alterados" : EVENTO_ROTULO[ev.tipo_evento] ?? ev.tipo_evento}
+                          {etapaChecklist
+                            ? etapaMarcada
+                              ? "Etapa concluída"
+                              : "Etapa desmarcada"
+                            : edicao
+                              ? "Dados alterados"
+                              : EVENTO_ROTULO[ev.tipo_evento] ?? ev.tipo_evento}
                         </span>
                         <span className="tnum text-xs text-ink-faint">{quando(ev.created_at)}</span>
                       </div>
-                      {ev.tipo_evento === "anotacao" ? (
+                      {etapaChecklist ? (
+                        <p className="mt-0.5 text-sm text-ink-muted">{rotuloEtapa(ev.dados?.etapa)}</p>
+                      ) : ev.tipo_evento === "anotacao" ? (
                         <p className="mt-1 whitespace-pre-wrap break-words rounded-xl bg-base-raised/60 px-3 py-2 text-sm text-ink">
                           {ev.descricao}
                         </p>

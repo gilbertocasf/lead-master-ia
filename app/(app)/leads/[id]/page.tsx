@@ -12,6 +12,7 @@ import { ContatoBotoes } from "@/components/lead/ContatoBotoes";
 import { AnotacaoForm } from "@/components/lead/AnotacaoForm";
 import { VendaModal, type VendaAtual } from "@/components/lead/VendaModal";
 import { RemoverVendaButton } from "@/components/lead/RemoverVendaButton";
+import { EditarLeadModal } from "@/components/lead/EditarLeadModal";
 import { StatusDropdown } from "@/components/pipeline/StatusDropdown";
 
 export const dynamic = "force-dynamic";
@@ -305,7 +306,24 @@ export default async function LeadDetalhePage(props: { params: Promise<{ id: str
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-1">
           <Card>
-            <CardHeader title="Dados do lead" />
+            <CardHeader
+              title="Dados do lead"
+              action={
+                podeOperar ? (
+                  <EditarLeadModal
+                    leadId={String(lead.id)}
+                    perdido={status === "perdido"}
+                    dados={{
+                      nome: String(lead.nome ?? ""),
+                      telefone: String(lead.telefone ?? ""),
+                      interesse: String(lead.interesse ?? ""),
+                      faixa_valor: String(lead.faixa_valor ?? ""),
+                      observacoes: String(lead.observacoes ?? ""),
+                    }}
+                  />
+                ) : undefined
+              }
+            />
             <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2 lg:grid-cols-1">
               <Campo rotulo="Telefone">
                 {lead.telefone ?? VAZIO}
@@ -427,13 +445,17 @@ export default async function LeadDetalhePage(props: { params: Promise<{ id: str
             <ol className="space-y-0 p-5">
               {historico.map((ev, i) => {
                 const detalhe = detalheEvento(ev.tipo_evento, ev.dados ?? {});
+                // Edição dos dados do lead: gravada como anotação com dados.edicao
+                const edicao = ev.tipo_evento === "anotacao" && ev.dados?.edicao === true;
                 const ultimo = i === historico.length - 1;
                 return (
                   <li key={ev.id} className="relative flex gap-4 pb-6 last:pb-0">
                     {!ultimo && <span className="absolute left-[5px] top-4 h-full w-px bg-base-border" aria-hidden />}
                     <span
                       className={`relative mt-1.5 h-[11px] w-[11px] shrink-0 rounded-full ring-4 ring-base-surface ${
-                        ev.tipo_evento === "anotacao"
+                        edicao
+                          ? "bg-ink-muted"
+                          : ev.tipo_evento === "anotacao"
                           ? "bg-gold"
                           : ev.tipo_evento === "venda_registrada"
                             ? "bg-win"
@@ -443,7 +465,7 @@ export default async function LeadDetalhePage(props: { params: Promise<{ id: str
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                         <span className="text-sm font-medium text-ink">
-                          {EVENTO_ROTULO[ev.tipo_evento] ?? ev.tipo_evento}
+                          {edicao ? "Dados alterados" : EVENTO_ROTULO[ev.tipo_evento] ?? ev.tipo_evento}
                         </span>
                         <span className="tnum text-xs text-ink-faint">{quando(ev.created_at)}</span>
                       </div>

@@ -23,6 +23,7 @@ const COLUMN_ACCENT: Record<LeadStatus, string> = {
   novo: "#3B82F6",
   em_contato: "#F59E0B",
   visita: "#D4A636",
+  potencial: "#8B5CF6",
   proposta: "#E8C875",
   fechado: "#22C55E",
   venda_concluida: "#14B8A6",

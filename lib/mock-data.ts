@@ -139,7 +139,7 @@ export function buildRanking(equipeId?: string): RankingItem[] {
 export function funilPorStatus(equipeId?: string): Record<LeadStatus, number> {
   const base = equipeId ? leads.filter((l) => l.equipeId === equipeId) : leads;
   const contagem = {
-    novo: 0, em_contato: 0, visita: 0, proposta: 0, fechado: 0, venda_concluida: 0, perdido: 0,
+    novo: 0, em_contato: 0, visita: 0, potencial: 0, proposta: 0, fechado: 0, venda_concluida: 0, perdido: 0,
   } as Record<LeadStatus, number>;
   for (const l of base) contagem[l.status] += 1;
   // soma das vendas concluídas como "venda_concluida" do período

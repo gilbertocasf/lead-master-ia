@@ -9,6 +9,7 @@ export type LeadStatus =
   | "novo"
   | "em_contato"
   | "visita"
+  | "potencial"
   | "proposta"
   | "fechado"
   | "venda_concluida"
@@ -77,8 +78,10 @@ export interface RankingItem {
 export const STATUS_LABEL: Record<LeadStatus, string> = {
   novo: "Novo",
   em_contato: "Em contato",
-  visita: "Visita agendada",
-  proposta: "Proposta",
+  // Os nomes internos (visita, proposta) ficaram; só o que aparece na tela mudou
+  visita: "Cliente em Atendimento",
+  potencial: "Cliente em Potencial",
+  proposta: "Cliente Aprovado",
   fechado: "Fechado",
   venda_concluida: "Venda Concluída",
   perdido: "Perdido",
@@ -89,6 +92,7 @@ export const PIPELINE_ORDER: LeadStatus[] = [
   "novo",
   "em_contato",
   "visita",
+  "potencial",
   "proposta",
   "fechado",
   "venda_concluida",

@@ -532,6 +532,7 @@ export function getFunil(
     novo: 0,
     em_contato: 0,
     visita: 0,
+    potencial: 0,
     proposta: 0,
     fechado: 0,
     venda_concluida: 0,

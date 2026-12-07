@@ -1,17 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { createSupabaseServer } from "@/lib/supabase-server";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { isMockMode } from "@/lib/supabase";
-import { LeadStatus } from "@/lib/types";
+import { LeadStatus, TODOS_STATUS } from "@/lib/types";
+import { estadoDoChecklist, type EventoChecklist } from "@/lib/checklist";
 
-const STATUS_VALIDOS: LeadStatus[] = [
-  "novo",
-  "em_contato",
-  "visita",
-  "proposta",
-  "fechado",
-  "perdido",
-];
+const STATUS_VALIDOS: LeadStatus[] = TODOS_STATUS;
 
 export async function PATCH(
   req: NextRequest,
@@ -81,42 +76,82 @@ export async function PATCH(
   const lead_id = params.id;
   const admin = createSupabaseAdmin();
 
+  const { data: leadAtual } = await admin
+    .from("leads")
+    .select("status, equipe_id, corretor_id")
+    .eq("id", lead_id)
+    .eq("imobiliaria_id", usuario.imobiliaria_id)
+    .maybeSingle();
+
+  if (!leadAtual) {
+    return NextResponse.json({ erro: "lead_nao_encontrado" }, { status: 404 });
+  }
+
   // 4a. Se gestor, validar que o lead pertence à própria equipe
   if (usuario.role === "gestor") {
     if (!usuario.equipe_id) {
       return NextResponse.json({ erro: "gestor_sem_equipe" }, { status: 403 });
     }
-    const { data: leadCheck } = await admin
-      .from("leads")
-      .select("equipe_id")
-      .eq("id", lead_id)
-      .eq("imobiliaria_id", usuario.imobiliaria_id)
-      .single();
-
-    if (!leadCheck || leadCheck.equipe_id !== usuario.equipe_id) {
+    if (leadAtual.equipe_id !== usuario.equipe_id) {
       return NextResponse.json({ erro: "sem_permissao" }, { status: 403 });
     }
   }
 
   // 4b. Se corretor, verificar que o lead pertence a ele
   if (usuario.role === "corretor") {
-    const [{ data: lead }, { data: corretor }] = await Promise.all([
+    const { data: corretor } = await admin
+      .from("corretores")
+      .select("id")
+      .eq("usuario_id", usuario.id)
+      .eq("imobiliaria_id", usuario.imobiliaria_id)
+      .maybeSingle();
+
+    if (!corretor || leadAtual.corretor_id !== corretor.id) {
+      return NextResponse.json({ erro: "sem_permissao" }, { status: 403 });
+    }
+  }
+
+  // 4c. Venda Concluída: só o gestor (ou o administrador) leva o lead para
+  //     essa etapa e só ele tira o lead de lá. É o que faz o valor da venda
+  //     contar no ranking e no VGV (gatilho da migration 014).
+  const ehGestorOuAdmin = usuario.role === "admin" || usuario.role === "gestor";
+  if (leadAtual.status === "venda_concluida" && !ehGestorOuAdmin) {
+    return NextResponse.json({ erro: "venda_concluida_travada" }, { status: 403 });
+  }
+
+  if (status_novo === "venda_concluida") {
+    if (!ehGestorOuAdmin) {
+      return NextResponse.json({ erro: "so_gestor_conclui" }, { status: 403 });
+    }
+    if (leadAtual.status !== "fechado") {
+      return NextResponse.json({ erro: "precisa_estar_fechado" }, { status: 409 });
+    }
+
+    const [{ data: venda }, { data: eventos, error: erroEventos }] = await Promise.all([
       admin
-        .from("leads")
-        .select("corretor_id")
-        .eq("id", lead_id)
-        .eq("imobiliaria_id", usuario.imobiliaria_id)
-        .single(),
-      admin
-        .from("corretores")
+        .from("vendas")
         .select("id")
-        .eq("usuario_id", usuario.id)
+        .eq("lead_id", lead_id)
         .eq("imobiliaria_id", usuario.imobiliaria_id)
-        .single(),
+        .limit(1)
+        .maybeSingle(),
+      admin
+        .from("historico_leads")
+        .select("dados, created_at")
+        .eq("lead_id", lead_id)
+        .eq("tipo_evento", "anotacao"),
     ]);
 
-    if (!lead || !corretor || lead.corretor_id !== corretor.id) {
-      return NextResponse.json({ erro: "sem_permissao" }, { status: 403 });
+    if (!venda) {
+      return NextResponse.json({ erro: "venda_nao_registrada" }, { status: 409 });
+    }
+    if (erroEventos) {
+      console.error("[PATCH status] checklist:", erroEventos.message);
+      return NextResponse.json({ erro: "erro_interno" }, { status: 500 });
+    }
+    const checklist = estadoDoChecklist((eventos ?? []) as EventoChecklist[]);
+    if (checklist.some((e) => !e.marcado)) {
+      return NextResponse.json({ erro: "checklist_incompleto" }, { status: 409 });
     }
   }
 
@@ -135,6 +170,10 @@ export async function PATCH(
       "[PATCH /api/leads/[id]/status] RPC error:",
       rpcError.message
     );
+    // Etapa nova ainda não existe no banco (migration 014 pendente)
+    if (status_novo === "venda_concluida" && rpcError.message.includes("enum")) {
+      return NextResponse.json({ erro: "migration_pendente" }, { status: 503 });
+    }
     return NextResponse.json({ erro: "erro_interno" }, { status: 500 });
   }
 
@@ -151,6 +190,12 @@ export async function PATCH(
 
   if (result.status === "status_igual") {
     return NextResponse.json({ erro: "status_igual" }, { status: 409 });
+  }
+
+  if (status_novo === "venda_concluida" || leadAtual.status === "venda_concluida") {
+    // O ranking e o VGV mudam junto
+    revalidatePath("/ranking");
+    revalidatePath("/");
   }
 
   return NextResponse.json(result, { status: 200 });

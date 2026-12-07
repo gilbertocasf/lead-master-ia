@@ -6,6 +6,7 @@ import { Card, CardHeader } from "@/components/ui/Card";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { Avatar } from "@/components/ui/Avatar";
 import { NovoLeadModal } from "@/components/NovoLeadModal";
+import { leadEncerrado } from "@/lib/types";
 import {
   fetchTudoEscopado,
   getProximoPlantao,
@@ -287,7 +288,7 @@ export default async function LeadsPage(props: {
   // Mesma regra de distribuir_fila_equipe: sem corretor e ainda em aberto.
   // Só esses leads aparecem na fila e podem ser atribuídos manualmente.
   const estaNaFila = (l: (typeof leadsVisiveis)[number]) =>
-    l.corretorId === null && l.status !== "fechado" && l.status !== "perdido";
+    l.corretorId === null && !leadEncerrado(l.status);
   const naFila = leadsVisiveis.filter(estaNaFila);
   const distribuidos = leadsVisiveis.filter((l) => l.corretorId !== null);
 

@@ -8,6 +8,7 @@ import {
   LeadSource,
   LeadStatus,
   RankingItem,
+  TODOS_STATUS,
   Venda,
 } from "./types";
 import * as mock from "./mock-data";
@@ -59,15 +60,7 @@ function corDaEquipe(index: number): string {
 }
 
 function comoStatus(v: unknown): LeadStatus {
-  const validos: LeadStatus[] = [
-    "novo",
-    "em_contato",
-    "visita",
-    "proposta",
-    "fechado",
-    "perdido",
-  ];
-  return validos.includes(v as LeadStatus) ? (v as LeadStatus) : "novo";
+  return TODOS_STATUS.includes(v as LeadStatus) ? (v as LeadStatus) : "novo";
 }
 
 function comoOrigem(v: unknown): LeadSource {
@@ -225,6 +218,8 @@ export async function fetchVendas(): Promise<Venda[]> {
     sb
       .from("vendas")
       .select("id, corretor_id, lead_id, valor_vgv, data_venda, created_at")
+      // Só vendas concluídas pelo gestor contam no ranking e no VGV (migration 014)
+      .not("concluida_em", "is", null)
       .order("data_venda", { ascending: false })
       .order("id", { ascending: true })
       .range(de, ate)
@@ -362,6 +357,7 @@ export async function fetchTudoEscopado(): Promise<DadosEscopados> {
       const { data: bloco } = await admin
         .from("vendas")
         .select("id, corretor_id, lead_id, valor_vgv, data_venda, created_at")
+        .not("concluida_em", "is", null)
         .in("lead_id", pistasIds.slice(i, i + 200));
       vendasData.push(...(bloco ?? []));
     }
@@ -537,12 +533,13 @@ export function getFunil(
     visita: 0,
     proposta: 0,
     fechado: 0,
+    venda_concluida: 0,
     perdido: 0,
   } as Record<LeadStatus, number>;
   for (const l of base) contagem[l.status] += 1;
 
   // Vendas sem lead na lista (ex.: lançadas antes do sistema) entram como
-  // fechadas; vendas de leads já contados acima não somam de novo.
+  // concluídas; vendas de leads já contados acima não somam de novo.
   const idsLeads = new Set(dados.pistas.map((l) => l.id));
   const vendasFiltradas = (
     equipeId
@@ -552,7 +549,7 @@ export function getFunil(
         })
       : dados.vendas
   ).filter((v) => !v.leadId || !idsLeads.has(v.leadId));
-  contagem.fechado += vendasFiltradas.length;
+  contagem.venda_concluida += vendasFiltradas.length;
   return contagem;
 }
 

@@ -115,7 +115,7 @@ export async function GET(req: NextRequest) {
       .from("leads")
       .select("imobiliaria_id, equipe_id")
       .is("corretor_id", null)
-      .not("status", "in", "(fechado,perdido)")
+      .not("status", "in", "(fechado,venda_concluida,perdido)")
       .limit(2000);
 
     if (error) {

@@ -14,6 +14,7 @@ const MENSAGENS: Record<string, string> = {
   data_futura: "A data da venda não pode ser no futuro.",
   lead_sem_corretor: "Atribua o lead a um corretor antes de registrar a venda.",
   lead_perdido: "Este lead está como perdido. Mude o status antes de registrar a venda.",
+  venda_concluida_travada: "Esta venda já foi concluída pelo gestor. Só o gestor pode alterar o valor.",
   migration_pendente: "Recurso ainda não liberado no banco de dados.",
   sem_permissao: "Você não tem permissão para registrar a venda deste lead.",
   nao_autenticado: "Sua sessão expirou. Entre novamente.",

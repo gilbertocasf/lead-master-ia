@@ -20,7 +20,7 @@ export default async function RankingPage(props: {
         <PageHeader
           eyebrow="Reconhecimento"
           title="Ranking VGV"
-          description="Classificação por valor de vendas fechadas."
+          description="Classificação por valor de vendas concluídas."
         />
         <div className="rounded-2xl border border-base-border bg-base-surface px-5 py-4">
           <p className="text-sm font-semibold text-ink-muted">Área administrativa</p>
@@ -38,7 +38,7 @@ export default async function RankingPage(props: {
         <PageHeader
           eyebrow="Reconhecimento"
           title="Ranking VGV"
-          description="Classificação por valor de vendas fechadas."
+          description="Classificação por valor de vendas concluídas."
         />
         <div className="flex items-start gap-3 rounded-2xl border border-warn/30 bg-warn/10 px-5 py-4">
           <svg
@@ -77,7 +77,7 @@ export default async function RankingPage(props: {
       <PageHeader
         eyebrow="Reconhecimento"
         title="Ranking VGV"
-        description="Classificação por valor de vendas fechadas. Locações não entram no ranking."
+        description="Classificação por valor de vendas concluídas pelo gestor. Locações não entram no ranking."
         action={
           <div className="flex flex-wrap gap-1 rounded-xl border border-base-border bg-base-surface p-1 text-sm">
             {!isGestorEscopado && (
@@ -107,7 +107,7 @@ export default async function RankingPage(props: {
 
       {ranking.length === 0 && (
         <div className="rounded-2xl border border-base-border bg-base-surface px-5 py-4 text-sm text-ink-muted">
-          Nenhuma venda fechada {equipeAtiva ? `na equipe ${equipeAtiva.nome}` : "ainda"}. O ranking começa com a primeira venda registrada.
+          Nenhuma venda concluída {equipeAtiva ? `na equipe ${equipeAtiva.nome}` : "ainda"}. O ranking começa com a primeira venda concluída.
         </div>
       )}
 
@@ -121,7 +121,7 @@ export default async function RankingPage(props: {
       <Card className="mt-6">
         <CardHeader
           title="Classificação completa"
-          subtitle={`${ranking.length} ${ranking.length === 1 ? "corretor" : "corretores"} com vendas fechadas`}
+          subtitle={`${ranking.length} ${ranking.length === 1 ? "corretor" : "corretores"} com vendas concluídas`}
         />
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -201,7 +201,7 @@ function PodiumCard({
         {item.equipeNome}
       </div>
       <div className="tnum font-display text-2xl font-bold tracking-tight text-gold-soft">{formatBRLCompact(item.vgvTotal)}</div>
-      <div className="text-xs text-ink-faint">{item.qtdVendas} vendas fechadas</div>
+      <div className="text-xs text-ink-faint">{item.qtdVendas} vendas concluídas</div>
     </div>
   );
 }

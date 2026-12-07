@@ -9,6 +9,7 @@ const MENSAGENS: Record<string, string> = {
   lead_nao_encontrado: "Este lead já foi excluído.",
   nao_autenticado: "Sua sessão expirou. Entre novamente.",
   supabase_nao_configurado: "No modo de demonstração nada é apagado.",
+  venda_concluida_travada: "Venda concluída: só o gestor ou o administrador pode excluir.",
 };
 
 export function ExcluirLeadButton({ leadId, leadNome }: { leadId: string; leadNome: string }) {

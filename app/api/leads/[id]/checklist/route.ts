@@ -28,6 +28,10 @@ export async function POST(
   if (!ehEtapa(etapa) || typeof marcado !== "boolean") {
     return NextResponse.json({ erro: "payload_invalido" }, { status: 400 });
   }
+  // Venda concluída: o checklist fica travado. Para mudar, o gestor volta o lead para Fechado.
+  if (lead.status === "venda_concluida") {
+    return NextResponse.json({ erro: "venda_concluida_travada" }, { status: 409 });
+  }
 
   // Estado atual a partir do histórico do lead
   const { data: eventos, error: erroLer } = await admin

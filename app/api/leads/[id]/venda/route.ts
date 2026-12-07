@@ -15,6 +15,8 @@ function revalidar(leadId: string) {
 
 // POST /api/leads/[id]/venda — registra (ou corrige) a venda do lead e marca
 // o lead como "fechado". Só existe uma venda por lead: se já houver, atualiza.
+// O valor só entra no ranking quando o gestor leva o lead para
+// "Venda Concluída" (vendas.concluida_em, migration 014).
 // Body: { valor: number, imovel?: string, data_venda?: "AAAA-MM-DD" }
 export async function POST(
   req: NextRequest,
@@ -55,6 +57,11 @@ export async function POST(
   if (lead.status === "perdido") {
     return NextResponse.json({ erro: "lead_perdido" }, { status: 409 });
   }
+  // Venda já concluída pelo gestor: só gestor ou administrador corrige o valor
+  const concluida = lead.status === "venda_concluida";
+  if (concluida && usuario.role !== "admin" && usuario.role !== "gestor") {
+    return NextResponse.json({ erro: "venda_concluida_travada" }, { status: 403 });
+  }
 
   const { data: existente, error: errBusca } = await admin
     .from("vendas")
@@ -86,6 +93,8 @@ export async function POST(
         ...registro,
         lead_id: lead.id,
         imobiliaria_id: lead.imobiliaria_id,
+        // Lead já em Venda Concluída: a venda nova já conta no ranking
+        ...(concluida ? { concluida_em: new Date().toISOString() } : {}),
       });
 
   if (errGravar) {
@@ -96,8 +105,9 @@ export async function POST(
     return NextResponse.json({ erro: "erro_interno" }, { status: 500 });
   }
 
-  // Marca o lead como fechado (a RPC registra a mudança no histórico)
-  if (lead.status !== "fechado") {
+  // Marca o lead como fechado (a RPC registra a mudança no histórico).
+  // Em Venda Concluída ele fica onde está.
+  if (lead.status !== "fechado" && !concluida) {
     const { error: errStatus } = await admin.rpc("alterar_status_lead", {
       p: {
         lead_id: lead.id,

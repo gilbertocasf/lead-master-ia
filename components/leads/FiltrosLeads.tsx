@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { STATUS_LABEL, type LeadStatus } from "@/lib/types";
+import { STATUS_LABEL, TODOS_STATUS, type LeadStatus } from "@/lib/types";
 import { type FiltroLeads, temFiltro, urlLeads } from "@/lib/filtro-leads";
 
-const STATUS: LeadStatus[] = ["novo", "em_contato", "visita", "proposta", "fechado", "perdido"];
+const STATUS: LeadStatus[] = TODOS_STATUS;
 
 interface Opcao {
   id: string;
@@ -100,6 +100,8 @@ export function FiltrosLeads({
           <option value="7">Últimos 7 dias</option>
           <option value="30">Últimos 30 dias</option>
           <option value="90">Últimos 90 dias</option>
+          <option value="180">Últimos 6 meses</option>
+          <option value="365">Último ano (12 meses)</option>
         </select>
       </div>
 

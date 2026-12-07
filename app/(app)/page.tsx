@@ -11,7 +11,7 @@ import {
   getFunil,
 } from "@/lib/supabase-queries";
 import { formatBRLCompact, formatPercent, timeAgo } from "@/lib/format";
-import { PIPELINE_ORDER, STATUS_LABEL, RankingItem } from "@/lib/types";
+import { PIPELINE_ORDER, STATUS_LABEL, RankingItem, leadEncerrado } from "@/lib/types";
 
 export const metadata = { title: "Dashboard" };
 
@@ -105,9 +105,11 @@ export default async function DashboardPage() {
   // Dashboard do captador
   if (isCaptador) {
     const leadsEmAtendimento = leads.filter(
-      (l) => l.status !== "fechado" && l.status !== "perdido"
+      (l) => !leadEncerrado(l.status)
     ).length;
-    const leadsConvertidos = leads.filter((l) => l.status === "fechado").length;
+    const leadsConvertidos = leads.filter(
+      (l) => l.status === "fechado" || l.status === "venda_concluida"
+    ).length;
     const vgvCaptado = dados.vendas.reduce((s, v) => s + v.vgv, 0);
     const taxaConversao = leads.length ? (leadsConvertidos / leads.length) * 100 : 0;
     const recentes = [...leads]
@@ -210,7 +212,7 @@ export default async function DashboardPage() {
   // Dashboard individual do corretor
   if (isCorretor) {
     const leadsEmAndamento = leads.filter(
-      (l) => l.status !== "fechado" && l.status !== "perdido"
+      (l) => !leadEncerrado(l.status)
     ).length;
     const nomeCorretor = dados.corretores[0]?.nome ?? "Corretor";
 
@@ -224,7 +226,7 @@ export default async function DashboardPage() {
 
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <KpiCard
-            label="VGV fechado"
+            label="VGV concluído"
             value={formatBRLCompact(kpi.vgvTotal)}
             hint={`${kpi.qtdVendas} vendas`}
             accent
@@ -326,17 +328,17 @@ export default async function DashboardPage() {
       />
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <KpiCard label="VGV fechado" value={formatBRLCompact(kpi.vgvTotal)} hint={`${kpi.qtdVendas} vendas fechadas`} accent />
+        <KpiCard label="VGV concluído" value={formatBRLCompact(kpi.vgvTotal)} hint={`${kpi.qtdVendas} vendas concluídas`} accent />
         <KpiCard label="Leads totais" value={String(kpi.totalLeads)} hint={`${kpi.naFila} aguardando distribuição`} />
-        <KpiCard label="Conversão" value={formatPercent(kpi.conversao)} hint="leads → vendas fechadas" />
-        <KpiCard label="Vendas" value={String(kpi.qtdVendas)} hint="negócios fechados" />
+        <KpiCard label="Conversão" value={formatPercent(kpi.conversao)} hint="leads → vendas concluídas" />
+        <KpiCard label="Vendas" value={String(kpi.qtdVendas)} hint="vendas concluídas" />
       </div>
 
       <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-3">
         <Card className="xl:col-span-2">
           <CardHeader
             title="Pódio VGV"
-            subtitle="Top 3 corretores por valor de vendas fechadas"
+            subtitle="Top 3 corretores por valor de vendas concluídas"
             action={
               <Link href="/ranking" className="shrink-0 text-sm font-medium text-action hover:underline">
                 Ver ranking completo
@@ -345,7 +347,7 @@ export default async function DashboardPage() {
           />
           {podio.length === 0 ? (
             <div className="px-5 py-8 text-sm text-ink-faint">
-              Nenhuma venda registrada ainda. O pódio aparece com a primeira venda fechada.
+              Nenhuma venda registrada ainda. O pódio aparece com a primeira venda concluída.
             </div>
           ) : (
             <div className="grid grid-cols-3 items-end gap-3 px-5 py-8 sm:gap-6 sm:px-8">

@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { EstadoEtapa } from "@/lib/checklist";
+import type { LeadStatus } from "@/lib/types";
 
 const MENSAGENS: Record<string, string> = {
   fora_de_ordem: "Marque as etapas na ordem: conclua a anterior primeiro.",
@@ -10,6 +11,12 @@ const MENSAGENS: Record<string, string> = {
   sem_permissao: "Você não pode alterar o checklist deste lead.",
   nao_autenticado: "Sua sessão expirou. Entre novamente.",
   erro_rede: "Sem conexão com o servidor. Confira a internet e tente de novo.",
+  venda_concluida_travada: "Venda concluída: o checklist está travado. O gestor pode voltar o lead para Fechado.",
+  so_gestor_conclui: "Só o gestor pode concluir a venda.",
+  precisa_estar_fechado: "O lead precisa estar em Fechado antes de concluir a venda.",
+  venda_nao_registrada: "Registre o valor da venda antes de concluir.",
+  checklist_incompleto: "Marque todas as etapas do checklist antes de concluir.",
+  migration_pendente: "A etapa Venda Concluída ainda não foi liberada no banco de dados.",
 };
 
 const mensagem = (codigo: unknown) =>
@@ -38,14 +45,23 @@ function quandoCurto(iso: string): string {
 export function ChecklistVenda({
   leadId,
   etapas: etapasServidor,
-  podeMarcar,
+  podeMarcar: podeMarcarProp,
   autorAtual,
+  status,
+  podeConcluir = false,
+  temVenda = false,
 }: {
   leadId: string;
   etapas: EstadoEtapa[];
   podeMarcar: boolean;
   /** Nome de quem está usando, para mostrar na hora embaixo da etapa marcada */
   autorAtual?: string | null;
+  /** Etapa do lead no pipeline */
+  status: LeadStatus;
+  /** Gestor ou administrador: confirma e leva o lead para Venda Concluída */
+  podeConcluir?: boolean;
+  /** Já existe venda registrada (valor) para este lead */
+  temVenda?: boolean;
 }) {
   const router = useRouter();
   const [etapas, setEtapas] = useState<EstadoEtapa[]>(etapasServidor);
@@ -54,6 +70,12 @@ export function ChecklistVenda({
   // Fila de gravações: uma de cada vez, na ordem dos cliques
   const fila = useRef<Promise<void>>(Promise.resolve());
   const pendentes = useRef(0);
+  const [concluindo, setConcluindo] = useState(false);
+  const [confirmar, setConfirmar] = useState(false);
+
+  const concluida = status === "venda_concluida";
+  // Venda concluída: o checklist fica travado para todos
+  const podeMarcar = podeMarcarProp && !concluida;
 
   // Quando chega um estado novo do servidor, ele só substitui o da tela se
   // não houver gravação pendente; assim um clique feito durante a
@@ -112,6 +134,33 @@ export function ChecklistVenda({
       if (pendentes.current === 0) router.refresh();
     });
   }
+
+  async function concluirVenda() {
+    setErro(null);
+    setConcluindo(true);
+    // Espera o checklist terminar de gravar antes de concluir
+    await fila.current;
+    let ok = false;
+    try {
+      const res = await fetch(`/api/leads/${leadId}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status_novo: "venda_concluida" }),
+      });
+      if (res.ok) ok = true;
+      else {
+        const r = await res.json().catch(() => ({}));
+        setErro(mensagem(r.erro));
+      }
+    } catch {
+      setErro(mensagem("erro_rede"));
+    }
+    setConcluindo(false);
+    setConfirmar(false);
+    if (ok) router.refresh();
+  }
+
+  const tudoMarcado = proxima === -1;
 
   return (
     <div className="p-5">
@@ -175,14 +224,58 @@ export function ChecklistVenda({
         })}
       </ol>
 
-      {podeMarcar && proxima !== -1 && (
+      {podeMarcar && !tudoMarcado && (
         <p className="mt-3 text-[11px] text-ink-faint">
           Marque na ordem. Errou? Desmarque a última etapa marcada.
         </p>
       )}
-      {proxima === -1 && (
-        <p className="mt-3 rounded-xl bg-win/10 px-3 py-2 text-xs font-medium text-win">Todas as etapas concluídas.</p>
-      )}
+
+      {concluida ? (
+        <p className="mt-3 rounded-xl border border-[#14B8A6]/40 bg-[#14B8A6]/10 px-3 py-2 text-xs font-medium text-[#2DD4BF]">
+          Venda concluída pelo gestor. O valor já conta no ranking VGV.
+        </p>
+      ) : tudoMarcado ? (
+        <div className="mt-3 space-y-2 rounded-xl bg-win/10 px-3 py-2 text-xs">
+          <p className="font-medium text-win">Todas as etapas concluídas.</p>
+          {status !== "fechado" ? (
+            <p className="text-ink-muted">Para concluir a venda, o lead precisa estar em Fechado.</p>
+          ) : !podeConcluir ? (
+            <p className="text-ink-muted">Agora o gestor confere e conclui a venda.</p>
+          ) : !temVenda ? (
+            <p className="text-ink-muted">Registre o valor da venda (cartão Venda) para poder concluir.</p>
+          ) : confirmar ? (
+            <div>
+              <p className="text-ink">Confere se está tudo certo com esta venda? O valor entra no ranking VGV.</p>
+              <div className="mt-2 flex gap-2">
+                <button
+                  type="button"
+                  onClick={concluirVenda}
+                  disabled={concluindo || gravando > 0}
+                  className="rounded-lg bg-[#14B8A6] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#14B8A6]/90 disabled:opacity-50"
+                >
+                  {concluindo ? "Concluindo…" : "Sim, concluir venda"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmar(false)}
+                  disabled={concluindo}
+                  className="rounded-lg px-3 py-1.5 text-xs text-ink-muted hover:text-ink"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmar(true)}
+              className="rounded-lg bg-[#14B8A6] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#14B8A6]/90"
+            >
+              Concluir venda
+            </button>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }

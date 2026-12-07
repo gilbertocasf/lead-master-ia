@@ -183,6 +183,8 @@ export default async function LeadDetalhePage(props: { params: Promise<{ id: str
   const podeOperar =
     usuario?.role === "admin" || usuario?.role === "gestor" || usuario?.role === "corretor";
   const podeRemoverVenda = usuario?.role === "admin" || usuario?.role === "gestor";
+  // Venda Concluída: só gestor e administrador concluem e mexem depois
+  const podeConcluir = usuario?.role === "admin" || usuario?.role === "gestor";
 
   const [histRes, equipeRes, corretorRes] = await Promise.all([
     sb
@@ -297,6 +299,7 @@ export default async function LeadDetalhePage(props: { params: Promise<{ id: str
                   leadId={String(lead.id)}
                   leadNome={String(lead.nome)}
                   statusAtual={status}
+                  podeConcluir={podeConcluir}
                 />
               </div>
             </div>
@@ -360,9 +363,11 @@ export default async function LeadDetalhePage(props: { params: Promise<{ id: str
               <CardHeader
                 title="Venda"
                 subtitle={
-                  venda
-                    ? "Valor que conta no ranking e no VGV."
-                    : "Fechou negócio? Registre o valor para entrar no ranking."
+                  !venda
+                    ? "Fechou negócio? Registre o valor. Ele entra no ranking quando o gestor concluir a venda."
+                    : status === "venda_concluida"
+                      ? "Venda concluída: o valor já conta no ranking e no VGV."
+                      : "O valor entra no ranking quando o gestor concluir a venda."
                 }
               />
               <div className="space-y-3 p-5">
@@ -378,10 +383,12 @@ export default async function LeadDetalhePage(props: { params: Promise<{ id: str
                         ? new Date(`${venda.dataVenda}T12:00:00`).toLocaleDateString("pt-BR")
                         : VAZIO}
                     </p>
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <VendaModal leadId={String(lead.id)} leadNome={String(lead.nome)} vendaAtual={venda} />
-                      {podeRemoverVenda && <RemoverVendaButton leadId={String(lead.id)} />}
-                    </div>
+                    {(status !== "venda_concluida" || podeConcluir) && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <VendaModal leadId={String(lead.id)} leadNome={String(lead.nome)} vendaAtual={venda} />
+                        {podeRemoverVenda && <RemoverVendaButton leadId={String(lead.id)} />}
+                      </div>
+                    )}
                   </>
                 ) : (
                   <VendaModal leadId={String(lead.id)} leadNome={String(lead.nome)} />
@@ -397,6 +404,9 @@ export default async function LeadDetalhePage(props: { params: Promise<{ id: str
               etapas={checklist}
               podeMarcar={podeOperar}
               autorAtual={usuario?.nome ?? null}
+              status={status}
+              podeConcluir={podeConcluir}
+              temVenda={Boolean(venda)}
             />
           </Card>
 

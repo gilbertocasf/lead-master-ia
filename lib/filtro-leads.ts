@@ -1,12 +1,13 @@
 // Busca, filtros e paginação da lista de leads (lidos da URL).
 // Ex.: /leads?q=maria&status=visita&equipe=<id>&corretor=<id>&periodo=30&pagina=2
 
-import type { Lead, LeadStatus } from "./types";
+import { TODOS_STATUS, type Lead, type LeadStatus } from "./types";
 
 export const POR_PAGINA = 50;
 
-const STATUS: LeadStatus[] = ["novo", "em_contato", "visita", "proposta", "fechado", "perdido"];
-const PERIODOS = ["hoje", "7", "30", "90"] as const;
+const STATUS: LeadStatus[] = TODOS_STATUS;
+// Até 1 ano para trás (365 dias)
+const PERIODOS = ["hoje", "7", "30", "90", "180", "365"] as const;
 
 export interface FiltroLeads {
   q: string;

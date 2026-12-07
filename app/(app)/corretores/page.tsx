@@ -11,6 +11,7 @@ import { NovoCorretorModal } from "@/components/NovoCorretorModal";
 import { DesativarCorretorModal } from "@/components/DesativarCorretorModal";
 import { PlantaoToggle } from "@/components/PlantaoToggle";
 import { formatBRLCompact } from "@/lib/format";
+import { leadEncerrado } from "@/lib/types";
 
 export const metadata = { title: "Corretores" };
 
@@ -76,8 +77,7 @@ export default async function CorretoresPage() {
     const leadsAtivos = leads.filter(
       (l) =>
         l.corretorId === id &&
-        l.status !== "fechado" &&
-        l.status !== "perdido"
+        !leadEncerrado(l.status)
     ).length;
     return {
       vgv: r?.vgvTotal ?? 0,

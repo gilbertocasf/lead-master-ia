@@ -25,6 +25,7 @@ const COLUMN_ACCENT: Record<LeadStatus, string> = {
   visita: "#D4A636",
   proposta: "#E8C875",
   fechado: "#22C55E",
+  venda_concluida: "#14B8A6",
   perdido: "#EF4444",
 };
 
@@ -108,9 +109,13 @@ export default async function PipelinePage() {
     if (isMockMode) return true;
     if (usuario?.role === "admin") return true;
     if (usuario?.role === "gestor") return Boolean(usuario.equipeId) && lead.equipeId === usuario.equipeId;
-    if (usuario?.role === "corretor") return Boolean(corretorId) && lead.corretorId === corretorId;
+    if (usuario?.role === "corretor")
+      return Boolean(corretorId) && lead.corretorId === corretorId && lead.status !== "venda_concluida";
     return false;
   };
+
+  // Venda Concluída: só gestor e administrador levam o lead para lá (a API confere de novo)
+  const podeConcluir = isMockMode || usuario?.role === "admin" || usuario?.role === "gestor";
 
   const eyebrow = isCorretor ? "Meu pipeline" : isCaptador ? "Acompanhamento (leitura)" : "Acompanhamento";
   const descricao = isCorretor
@@ -192,7 +197,12 @@ export default async function PipelinePage() {
                           <StatusPill status={lead.status} />
                         ) : (
                           <div className="min-w-0 flex-1">
-                            <StatusDropdown leadId={lead.id} leadNome={lead.nome} statusAtual={lead.status} />
+                            <StatusDropdown
+                              leadId={lead.id}
+                              leadNome={lead.nome}
+                              statusAtual={lead.status}
+                              podeConcluir={podeConcluir}
+                            />
                           </div>
                         )}
                         {podeExcluir(lead) && <ExcluirLeadButton leadId={lead.id} leadNome={lead.nome} />}

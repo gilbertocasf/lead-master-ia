@@ -153,6 +153,10 @@ export async function DELETE(
   if (ctx instanceof NextResponse) return ctx;
 
   const { admin, lead, usuario } = ctx;
+  // Venda concluída só sai pelas mãos do gestor ou do administrador
+  if (lead.status === "venda_concluida" && usuario.role !== "admin" && usuario.role !== "gestor") {
+    return NextResponse.json({ erro: "venda_concluida_travada" }, { status: 403 });
+  }
   const { data: apagados, error } = await admin
     .from("leads")
     .delete()

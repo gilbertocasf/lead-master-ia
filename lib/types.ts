@@ -11,6 +11,7 @@ export type LeadStatus =
   | "visita"
   | "proposta"
   | "fechado"
+  | "venda_concluida"
   | "perdido";
 
 export interface Equipe {
@@ -78,6 +79,7 @@ export const STATUS_LABEL: Record<LeadStatus, string> = {
   visita: "Visita agendada",
   proposta: "Proposta",
   fechado: "Fechado",
+  venda_concluida: "Venda Concluída",
   perdido: "Perdido",
 };
 
@@ -88,4 +90,13 @@ export const PIPELINE_ORDER: LeadStatus[] = [
   "visita",
   "proposta",
   "fechado",
+  "venda_concluida",
 ];
+
+// Todas as etapas, na ordem das colunas do pipeline (Perdido por último)
+export const TODOS_STATUS: LeadStatus[] = [...PIPELINE_ORDER, "perdido"];
+
+// Etapas em que o lead já não está em atendimento
+export function leadEncerrado(status: LeadStatus): boolean {
+  return status === "fechado" || status === "venda_concluida" || status === "perdido";
+}

@@ -20,14 +20,17 @@ import {
 //   trocar       { equipe_id, data, sai_id, entra_id, data_volta? }
 //                quem estava de plantão passa o dia para outro (e, se informado,
 //                recebe de volta o plantão do outro em data_volta)
-//   montar_mes   { equipe_id, mes, semana[7][], meses? }    escala pelo dia da semana
+//   montar_mes   { equipe_id, meses[], semana[7][] }        escala pelo dia da semana
 //                (semana[0] = domingo … semana[6] = sábado); só dias de hoje em diante.
-//                meses (1 a 12, padrão 1): quantos meses, a partir de mes, recebem a escala
+//                meses: lista de "AAAA-MM" escolhidos (1 a 12, até 2 anos à frente);
+//                ainda aceita { mes } sozinho, como antes
 // Quem pode: administrador (qualquer equipe) e gestor (só a própria equipe).
 // Dias que já passaram não mudam.
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_MESES = 12;
+/** Até quantos meses à frente do mês atual a escala pode ser montada. */
+const HORIZONTE_MESES = 23;
 const LOTE_INSERT = 1000;
 
 /** "2026-12" + 1 → "2027-01" */
@@ -49,8 +52,8 @@ function listaDeIds(v: unknown): string[] | null {
 
 /**
  * Troca a escala da equipe nos dias informados pela lista nova de cada dia.
- * Com `intervalo` (dias seguidos, como no "Montar"), apaga pelo intervalo de
- * datas em vez de listar cada dia: um ano inteiro não cabe numa URL.
+ * Com `intervalos` (como no "Montar"), apaga por faixa de datas em vez de
+ * listar cada dia: um ano inteiro não cabe numa URL.
  */
 async function substituirDias(
   admin: AdminClient,
@@ -59,29 +62,33 @@ async function substituirDias(
   idsDaEquipe: string[],
   dias: { data: string; ids: string[] }[],
   usuarioId: string,
-  intervalo?: { de: string; ate: string }
+  intervalos?: { de: string; ate: string }[]
 ) {
+  // Cada faixa vira um filtro; sem faixas, a lista de dias.
+  const faixas: ({ de: string; ate: string } | null)[] = intervalos ?? [null];
   const datas = dias.map((d) => d.data);
 
-  let q1 = admin
-    .from("escala_plantao")
-    .delete()
-    .eq("imobiliaria_id", imobiliariaId)
-    .eq("equipe_id", equipeId);
-  q1 = intervalo ? q1.gte("data", intervalo.de).lte("data", intervalo.ate) : q1.in("data", datas);
-  const { error: e1 } = await q1;
-  if (e1) return e1;
-
-  // Corretor que mudou de equipe pode ter ficado escalado pela equipe antiga.
-  if (idsDaEquipe.length > 0) {
-    let q2 = admin
+  for (const f of faixas) {
+    let q1 = admin
       .from("escala_plantao")
       .delete()
       .eq("imobiliaria_id", imobiliariaId)
-      .in("corretor_id", idsDaEquipe);
-    q2 = intervalo ? q2.gte("data", intervalo.de).lte("data", intervalo.ate) : q2.in("data", datas);
-    const { error: e2 } = await q2;
-    if (e2) return e2;
+      .eq("equipe_id", equipeId);
+    q1 = f ? q1.gte("data", f.de).lte("data", f.ate) : q1.in("data", datas);
+    const { error: e1 } = await q1;
+    if (e1) return e1;
+
+    // Corretor que mudou de equipe pode ter ficado escalado pela equipe antiga.
+    if (idsDaEquipe.length > 0) {
+      let q2 = admin
+        .from("escala_plantao")
+        .delete()
+        .eq("imobiliaria_id", imobiliariaId)
+        .in("corretor_id", idsDaEquipe);
+      q2 = f ? q2.gte("data", f.de).lte("data", f.ate) : q2.in("data", datas);
+      const { error: e2 } = await q2;
+      if (e2) return e2;
+    }
   }
 
   const linhas = dias.flatMap((d) =>
@@ -181,7 +188,7 @@ export async function POST(req: NextRequest) {
 
   // 4. Monta a lista nova de cada dia
   let dias: { data: string; ids: string[] }[] = [];
-  let intervalo: { de: string; ate: string } | undefined;
+  let intervalos: { de: string; ate: string }[] | undefined;
 
   if (acao === "definir_dia") {
     const data = typeof body.data === "string" ? body.data : "";
@@ -217,8 +224,17 @@ export async function POST(req: NextRequest) {
       dias.push({ data: volta, ids: [...noVolta.ids!.filter((id) => id !== entra), sai] });
     }
   } else if (acao === "montar_mes") {
-    const mes = typeof body.mes === "string" ? body.mes : "";
-    if (!MES_RE.test(mes)) return erro("mes_invalido", 400);
+    const pedidos: unknown[] | null = Array.isArray(body.meses)
+      ? body.meses
+      : typeof body.mes === "string"
+        ? [body.mes]
+        : null;
+    if (!pedidos || pedidos.length === 0 || pedidos.length > MAX_MESES) return erro("mes_invalido", 400);
+    if (!pedidos.every((m) => typeof m === "string" && MES_RE.test(m))) return erro("mes_invalido", 400);
+    const meses = Array.from(new Set(pedidos as string[])).sort();
+    if (meses[meses.length - 1] > somarMeses(hoje.slice(0, 7), HORIZONTE_MESES)) {
+      return erro("mes_invalido", 400);
+    }
     const semana = Array.isArray(body.semana) ? body.semana : null;
     if (!semana || semana.length !== 7) return erro("payload_invalido", 400);
     const porDia: string[][] = [];
@@ -228,26 +244,32 @@ export async function POST(req: NextRequest) {
       if (!todosDaEquipe(ids)) return erro("corretor_fora_da_equipe", 400);
       porDia.push(ids);
     }
-    const meses = body.meses === undefined ? 1 : body.meses;
-    if (typeof meses !== "number" || !Number.isInteger(meses) || meses < 1 || meses > MAX_MESES) {
-      return erro("payload_invalido", 400);
-    }
-    for (let k = 0; k < meses; k++) {
-      const m = somarMeses(mes, k);
+    intervalos = [];
+    for (const m of meses) {
+      const doMes: string[] = [];
       for (let d = 1; d <= diasNoMes(m); d++) {
         const data = `${m}-${String(d).padStart(2, "0")}`;
         if (data < hoje) continue;
+        doMes.push(data);
         dias.push({ data, ids: porDia[diaDaSemana(data)] });
+      }
+      if (doMes.length === 0) continue;
+      const faixa = { de: doMes[0], ate: doMes[doMes.length - 1] };
+      // Meses seguidos viram uma faixa só (menos idas ao banco).
+      const anterior = intervalos[intervalos.length - 1];
+      if (anterior && somarMeses(anterior.ate.slice(0, 7), 1) === m && faixa.de === `${m}-01`) {
+        anterior.ate = faixa.ate;
+      } else {
+        intervalos.push(faixa);
       }
     }
     if (dias.length === 0) return erro("mes_ja_passou", 409);
-    intervalo = { de: dias[0].data, ate: dias[dias.length - 1].data };
   } else {
     return erro("acao_invalida", 400);
   }
 
   // 5. Grava
-  const erroGravar = await substituirDias(admin, imobiliariaId, equipeId, idsDaEquipe, dias, usuarioId, intervalo);
+  const erroGravar = await substituirDias(admin, imobiliariaId, equipeId, idsDaEquipe, dias, usuarioId, intervalos);
   if (erroGravar) {
     if (funcaoAusente(erroGravar)) return erro("migration_pendente", 503);
     console.error("[POST /api/escala] gravar:", erroGravar.code, erroGravar.message);

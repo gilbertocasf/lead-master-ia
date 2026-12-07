@@ -1,6 +1,7 @@
 const MENSAGENS: Record<string, string> = {
   dia_ja_passou: "Esse dia já passou e não pode ser alterado.",
   mes_ja_passou: "Esse mês já passou e não pode ser alterado.",
+  mes_invalido: "Escolha de 1 a 12 meses, de hoje até dois anos à frente.",
   sai_nao_esta_no_plantao: "Quem sai precisa estar de plantão nesse dia. Atualize a página e tente de novo.",
   entra_ja_esta_no_plantao: "Quem entra já está de plantão nesse dia.",
   volta_entra_nao_esta_no_plantao:

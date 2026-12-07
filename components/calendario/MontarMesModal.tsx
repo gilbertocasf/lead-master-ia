@@ -18,11 +18,8 @@ function diaDaSemana(data: string): number {
   return new Date(Date.UTC(a, m - 1, d)).getUTCDay();
 }
 
-const dataCurta = (data: string) => `${data.slice(8)}/${data.slice(5, 7)}`;
-const dataLonga = (data: string) => `${dataCurta(data)}/${data.slice(0, 4)}`;
-
-/** Quantos meses o "ano todo" cobre, a partir do mês aberto. */
-const MESES_ANO = 12;
+/** Quantos meses aparecem para escolher, a partir do mês aberto. */
+const MESES_OPCOES = 12;
 
 /** "2026-12" + 1 → "2027-01" */
 function somarMeses(mes: string, n: number): string {
@@ -39,9 +36,9 @@ function mesCurto(mes: string): string {
 }
 
 /**
- * "Montar o mês": o gestor marca quem fica de plantão em cada dia da semana
- * e a escala é aplicada a todos os dias do mês (ou dos próximos 12 meses),
- * de hoje em diante.
+ * "Montar o mês": o gestor marca quem fica de plantão em cada dia da semana,
+ * escolhe em quais meses (o aberto e os 11 seguintes) e a escala é aplicada
+ * a todos os dias desses meses, de hoje em diante.
  */
 export function MontarMesModal({
   mes,
@@ -63,19 +60,24 @@ export function MontarMesModal({
   const [semana, setSemana] = useState<Set<string>[]>(() => Array.from({ length: 7 }, () => new Set<string>()));
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
-  const [meses, setMeses] = useState<1 | typeof MESES_ANO>(1);
+  const [escolhidos, setEscolhidos] = useState<Set<string>>(() => new Set([mes]));
 
   const diasDesteMes = diasDoMes(mes).filter((d) => d >= hoje);
   if (diasDesteMes.length === 0) return null;
 
-  const ultimoMes = somarMeses(mes, MESES_ANO - 1);
-  const diasAfetados =
-    meses === 1
-      ? diasDesteMes
-      : Array.from({ length: MESES_ANO }, (_, k) => diasDoMes(somarMeses(mes, k)))
-          .flat()
-          .filter((d) => d >= hoje);
-  const formatar = meses === 1 ? dataCurta : dataLonga;
+  const opcoesMeses = Array.from({ length: MESES_OPCOES }, (_, k) => somarMeses(mes, k));
+  const mesesEscolhidos = opcoesMeses.filter((m) => escolhidos.has(m));
+  const diasAfetados = mesesEscolhidos.flatMap((m) => diasDoMes(m)).filter((d) => d >= hoje);
+  const nomeDoEscolhido = (m: string) => (m === mes ? nomeMes.toLowerCase() : mesCurto(m));
+
+  function alternarMes(m: string) {
+    setEscolhidos((atual) => {
+      const novo = new Set(atual);
+      if (novo.has(m)) novo.delete(m);
+      else novo.add(m);
+      return novo;
+    });
+  }
 
   function abrir() {
     // Começa com a escala que já existe: para cada dia da semana, o primeiro dia
@@ -90,7 +92,7 @@ export function MontarMesModal({
       for (const id of escala[d] ?? []) if (ativos.has(id)) inicial[w].add(id);
     }
     setSemana(inicial);
-    setMeses(1);
+    setEscolhidos(new Set([mes]));
     setErro(null);
     setAberto(true);
   }
@@ -115,6 +117,10 @@ export function MontarMesModal({
 
   async function salvar() {
     setErro(null);
+    if (mesesEscolhidos.length === 0) {
+      setErro("Escolha pelo menos um mês.");
+      return;
+    }
     setSalvando(true);
     try {
       const res = await fetch("/api/escala", {
@@ -123,8 +129,7 @@ export function MontarMesModal({
         body: JSON.stringify({
           acao: "montar_mes",
           equipe_id: equipeId,
-          mes,
-          meses,
+          meses: mesesEscolhidos,
           semana: semana.map((s) => Array.from(s)),
         }),
       });
@@ -162,12 +167,10 @@ export function MontarMesModal({
           <div className="relative max-h-[calc(100dvh-2rem)] w-full max-w-2xl overflow-y-auto rounded-2xl border border-base-border bg-base-surface text-left shadow-card">
             <div className="flex items-center justify-between border-b border-base-border px-5 py-4">
               <div className="min-w-0">
-                <h2 className="font-display text-base font-semibold text-ink">
-                  {meses === 1
-                    ? `Montar o plantão de ${nomeMes.toLowerCase()}`
-                    : `Montar o plantão de ${mesCurto(mes)} a ${mesCurto(ultimoMes)}`}
-                </h2>
-                <p className="text-xs text-ink-muted">Marque quem fica de plantão em cada dia da semana.</p>
+                <h2 className="font-display text-base font-semibold text-ink">Montar o plantão</h2>
+                <p className="text-xs text-ink-muted">
+                  Marque quem fica de plantão em cada dia da semana e escolha os meses.
+                </p>
               </div>
               <button
                 type="button"
@@ -188,30 +191,44 @@ export function MontarMesModal({
               )}
 
               <div>
-                <p className="mb-1.5 text-xs font-medium text-ink-muted">Aplicar em</p>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Período">
-                  {([1, MESES_ANO] as const).map((n) => {
-                    const ativo = meses === n;
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-medium text-ink-muted">Aplicar nos meses</p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEscolhidos(new Set(opcoesMeses))}
+                      disabled={salvando || mesesEscolhidos.length === MESES_OPCOES}
+                      className="rounded-lg border border-base-border px-2.5 py-1 text-xs text-ink-muted hover:text-ink disabled:opacity-50"
+                    >
+                      Marcar os 12
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEscolhidos(new Set())}
+                      disabled={salvando || mesesEscolhidos.length === 0}
+                      className="rounded-lg border border-base-border px-2.5 py-1 text-xs text-ink-muted hover:text-ink disabled:opacity-50"
+                    >
+                      Limpar meses
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4" role="group" aria-label="Meses">
+                  {opcoesMeses.map((m) => {
+                    const ativo = escolhidos.has(m);
                     return (
                       <button
-                        key={n}
+                        key={m}
                         type="button"
-                        role="radio"
-                        aria-checked={ativo}
-                        onClick={() => setMeses(n)}
+                        aria-pressed={ativo}
+                        onClick={() => alternarMes(m)}
                         disabled={salvando}
-                        className={`rounded-xl border px-3 py-2 text-left text-sm transition-colors ${
+                        className={`tnum rounded-xl border px-2 py-2 text-sm transition-colors ${
                           ativo
-                            ? "border-action bg-action/10 text-ink"
+                            ? "border-action bg-action/15 font-medium text-ink"
                             : "border-base-border text-ink-muted hover:text-ink"
                         }`}
                       >
-                        <span className="block font-medium">
-                          {n === 1 ? `Só ${nomeMes.toLowerCase()}` : "O ano todo (12 meses)"}
-                        </span>
-                        <span className="block text-xs text-ink-faint">
-                          {n === 1 ? "Só os dias deste mês" : `De ${mesCurto(mes)} a ${mesCurto(ultimoMes)}`}
-                        </span>
+                        {mesCurto(m)}
                       </button>
                     );
                   })}
@@ -275,10 +292,16 @@ export function MontarMesModal({
               </div>
 
               <p className="text-xs text-ink-muted">
-                Vale para os dias {formatar(diasAfetados[0])} a {formatar(diasAfetados[diasAfetados.length - 1])} (
-                {diasAfetados.length} {diasAfetados.length === 1 ? "dia" : "dias"}) e substitui a escala desses dias,
-                inclusive trocas já feitas. Dia da semana sem ninguém marcado fica sem escala. Depois você ainda pode
-                ajustar qualquer dia e fazer trocas.
+                {mesesEscolhidos.length === 0 ? (
+                  <span className="text-warn">Escolha pelo menos um mês.</span>
+                ) : (
+                  <>
+                    Vale para {diasAfetados.length} {diasAfetados.length === 1 ? "dia" : "dias"} (
+                    {mesesEscolhidos.map(nomeDoEscolhido).join(", ")}), de hoje em diante, e substitui a escala desses
+                    dias, inclusive trocas já feitas. Dia da semana sem ninguém marcado fica sem escala. Depois você
+                    ainda pode ajustar qualquer dia e fazer trocas.
+                  </>
+                )}
               </p>
 
               <div className="flex gap-2">
@@ -293,14 +316,14 @@ export function MontarMesModal({
                 <button
                   type="button"
                   onClick={salvar}
-                  disabled={salvando}
+                  disabled={salvando || mesesEscolhidos.length === 0}
                   className="flex-1 rounded-xl bg-action px-4 py-2 text-sm font-medium text-white hover:bg-action/90 disabled:opacity-60"
                 >
                   {salvando
                     ? "Aplicando…"
-                    : meses === 1
-                      ? `Aplicar em ${nomeMes.toLowerCase()}`
-                      : "Aplicar nos 12 meses"}
+                    : mesesEscolhidos.length === 1
+                      ? `Aplicar em ${nomeDoEscolhido(mesesEscolhidos[0])}`
+                      : `Aplicar em ${mesesEscolhidos.length} meses`}
                 </button>
               </div>
             </div>

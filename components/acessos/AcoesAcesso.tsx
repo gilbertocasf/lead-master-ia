@@ -243,7 +243,7 @@ export function AcoesAcesso({
             <form onSubmit={salvarSenha} className="space-y-4">
               {erro && <div className="rounded-xl border border-loss/30 bg-loss/10 px-4 py-3 text-sm text-loss">{erro}</div>}
               <p className="text-xs text-ink-muted">
-                Use quando a pessoa esquecer a senha. Ela entra com a senha provisória e troca em &quot;Minha conta&quot;.
+                Use quando a pessoa esquecer a senha. Ela entra com a senha provisória e o sistema obriga a criar uma nova no mesmo acesso.
               </p>
               <div>
                 <label htmlFor={`senha-${acesso.id}`} className={rotuloCls}>
@@ -254,7 +254,7 @@ export function AcoesAcesso({
                     id={`senha-${acesso.id}`}
                     value={senha}
                     onChange={(e) => setSenha(e.target.value)}
-                    minLength={8}
+                    minLength={6}
                     required
                     autoComplete="off"
                     disabled={loading}

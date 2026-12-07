@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServer } from "@/lib/supabase-server";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { isMockMode } from "@/lib/supabase";
+import { viradaDiariaEscala } from "@/lib/escala";
 import { notificarCorretorNovoLead, type EmailStatus } from "@/lib/email";
 import { normalizarTelefone, telefoneValido } from "@/lib/telefone";
 
@@ -185,6 +186,9 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   }
+
+  // Primeiro lead do dia: aplica antes a escala de plantão de hoje.
+  await viradaDiariaEscala(String(usuario.imobiliaria_id), admin);
 
   // 5. Chamar RPC atômica (v3: suporta captador_id, valida internamente)
   const { data, error: rpcError } = await admin.rpc(

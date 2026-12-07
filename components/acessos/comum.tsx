@@ -13,8 +13,8 @@ export const MENSAGENS: Record<string, string> = {
   nome_obrigatorio: "Informe o nome.",
   email_invalido: "Informe um e-mail válido.",
   papel_invalido: "Escolha o papel.",
-  senha_muito_curta: "A senha precisa ter pelo menos 8 caracteres.",
-  senha_fraca: "Senha fraca. Use letras e números, com pelo menos 8 caracteres.",
+  senha_muito_curta: "A senha provisória precisa ter pelo menos 6 caracteres.",
+  senha_fraca: "O sistema de login recusou essa senha. Clique em \"Gerar outra\" e tente de novo.",
   equipe_obrigatoria: "Escolha a equipe.",
   equipe_invalida: "Equipe inválida ou inativa.",
   corretor_obrigatorio: "Escolha o corretor ou cadastre um novo.",
@@ -35,17 +35,14 @@ export function mensagem(codigo: string | undefined): string {
   return (codigo && MENSAGENS[codigo]) || "Não foi possível concluir. Tente novamente.";
 }
 
-// Senha provisória legível (sem 0/O, 1/l/I)
-export function gerarSenha(tamanho = 10): string {
-  const letras = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ";
-  const numeros = "23456789";
-  const todos = letras + numeros;
+// Senha provisória: 6 dígitos aleatórios (o login do Supabase exige no mínimo 6).
+// No primeiro acesso a pessoa é obrigada a criar a própria senha (/primeiro-acesso).
+export function gerarSenha(tamanho = 6): string {
   const r = new Uint32Array(tamanho);
   crypto.getRandomValues(r);
   let s = "";
-  for (let i = 0; i < tamanho; i++) s += todos[r[i] % todos.length];
-  // garante ao menos um número e uma letra
-  return numeros[r[0] % numeros.length] + s.slice(1, -1) + letras[r[1] % letras.length];
+  for (let i = 0; i < tamanho; i++) s += String(r[i] % 10);
+  return s;
 }
 
 export const inputCls =
@@ -95,7 +92,7 @@ export function CredenciaisParaEnviar({ email, senha }: { email: string; senha: 
     `Endereço: ${endereco}\n` +
     `E-mail: ${email}\n` +
     `Senha provisória: ${senha}\n` +
-    `Ao entrar, troque a senha em "Minha conta".`;
+    `No primeiro acesso, o sistema vai pedir para você criar a sua senha.`;
 
   async function copiar() {
     try {

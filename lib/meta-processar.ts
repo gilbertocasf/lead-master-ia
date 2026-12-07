@@ -19,6 +19,7 @@ import { funcaoAusente } from "@/lib/rpc";
 import { normalizarTelefone, telefoneValido } from "@/lib/telefone";
 import { notificarAtribuicoes, notificarCorretor } from "@/lib/notificacoes";
 import { enviarAlerta } from "@/lib/alertas";
+import { viradaDiariaEscala } from "@/lib/escala";
 
 // Reexportado para quem já importava daqui (cron).
 export { notificarAtribuicoes };
@@ -697,6 +698,9 @@ async function executarProcessamento(
     consentimentos:
       lead.custom_disclaimer_responses.length > 0 ? lead.custom_disclaimer_responses : null,
   };
+
+  // Primeiro lead do dia: aplica antes a escala de plantão de hoje.
+  await viradaDiariaEscala(imobId, admin);
 
   let rpc = await admin.rpc("criar_e_distribuir_lead", {
     p: { ...payloadBase, equipe_id: equipeId },

@@ -1,0 +1,220 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import type { CorretorCalendario } from "@/lib/calendario-dados";
+import { mensagemEscala } from "./mensagens";
+
+const SEMANA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+
+function diasDoMes(mes: string): string[] {
+  const [a, m] = mes.split("-").map(Number);
+  const total = new Date(Date.UTC(a, m, 0)).getUTCDate();
+  return Array.from({ length: total }, (_, i) => `${mes}-${String(i + 1).padStart(2, "0")}`);
+}
+
+function diaDaSemana(data: string): number {
+  const [a, m, d] = data.split("-").map(Number);
+  return new Date(Date.UTC(a, m - 1, d)).getUTCDay();
+}
+
+const dataCurta = (data: string) => `${data.slice(8)}/${data.slice(5, 7)}`;
+
+/**
+ * "Montar o mês": o gestor marca quem fica de plantão em cada dia da semana
+ * e a escala é aplicada a todos os dias do mês, de hoje em diante.
+ */
+export function MontarMesModal({
+  mes,
+  nomeMes,
+  hoje,
+  equipeId,
+  corretores,
+  escala,
+}: {
+  mes: string;
+  nomeMes: string;
+  hoje: string;
+  equipeId: string;
+  corretores: CorretorCalendario[];
+  escala: Record<string, string[]>;
+}) {
+  const router = useRouter();
+  const [aberto, setAberto] = useState(false);
+  const [semana, setSemana] = useState<Set<string>[]>(() => Array.from({ length: 7 }, () => new Set<string>()));
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+
+  const diasAfetados = diasDoMes(mes).filter((d) => d >= hoje);
+  if (diasAfetados.length === 0) return null;
+
+  function abrir() {
+    // Começa com a escala que já existe: para cada dia da semana, o primeiro dia
+    // do mês (de hoje em diante) que cai nele.
+    const ativos = new Set(corretores.map((c) => c.id));
+    const inicial = Array.from({ length: 7 }, () => new Set<string>());
+    const preenchido = new Set<number>();
+    for (const d of diasAfetados) {
+      const w = diaDaSemana(d);
+      if (preenchido.has(w)) continue;
+      preenchido.add(w);
+      for (const id of escala[d] ?? []) if (ativos.has(id)) inicial[w].add(id);
+    }
+    setSemana(inicial);
+    setErro(null);
+    setAberto(true);
+  }
+
+  function alternar(w: number, id: string) {
+    setSemana((atual) =>
+      atual.map((s, i) => {
+        if (i !== w) return s;
+        const novo = new Set(s);
+        if (novo.has(id)) novo.delete(id);
+        else novo.add(id);
+        return novo;
+      })
+    );
+  }
+
+  async function salvar() {
+    setErro(null);
+    setSalvando(true);
+    try {
+      const res = await fetch("/api/escala", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          acao: "montar_mes",
+          equipe_id: equipeId,
+          mes,
+          semana: semana.map((s) => Array.from(s)),
+        }),
+      });
+      const r = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErro(mensagemEscala(r.erro));
+        return;
+      }
+      setAberto(false);
+      router.refresh();
+    } catch {
+      setErro(mensagemEscala("erro_rede"));
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={abrir}
+        className="inline-flex items-center gap-1.5 rounded-xl bg-action px-4 py-2 text-sm font-medium text-white hover:bg-action/90"
+      >
+        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <rect x="3" y="4" width="18" height="18" rx="2" />
+          <path d="M16 2v4M8 2v4M3 10h18" />
+        </svg>
+        Montar o mês
+      </button>
+
+      {aberto && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Montar o mês">
+          <div className="absolute inset-0 bg-black/60" onClick={() => !salvando && setAberto(false)} aria-hidden="true" />
+          <div className="relative max-h-[calc(100dvh-2rem)] w-full max-w-2xl overflow-y-auto rounded-2xl border border-base-border bg-base-surface text-left shadow-card">
+            <div className="flex items-center justify-between border-b border-base-border px-5 py-4">
+              <div className="min-w-0">
+                <h2 className="font-display text-base font-semibold text-ink">Montar o plantão de {nomeMes.toLowerCase()}</h2>
+                <p className="text-xs text-ink-muted">Marque quem fica de plantão em cada dia da semana.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => !salvando && setAberto(false)}
+                className="rounded-lg p-1 text-ink-faint hover:text-ink"
+                aria-label="Fechar"
+              >
+                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
+              </button>
+            </div>
+
+            <div className="space-y-4 p-5">
+              {erro && (
+                <div className="rounded-xl border border-loss/30 bg-loss/10 px-4 py-3 text-sm text-loss">{erro}</div>
+              )}
+
+              <div className="overflow-x-auto rounded-xl border border-base-border">
+                <table className="w-full min-w-[520px] text-sm">
+                  <thead>
+                    <tr className="border-b border-base-border bg-base-raised/50">
+                      <th className="px-3 py-2 text-left text-xs font-semibold text-ink-muted">Corretor</th>
+                      {SEMANA.map((s) => (
+                        <th key={s} className="px-1 py-2 text-center text-xs font-semibold text-ink-muted">{s}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {corretores.map((c) => (
+                      <tr key={c.id} className="border-b border-base-border/60 last:border-0">
+                        <td className="max-w-[180px] truncate px-3 py-2 text-ink">{c.nome}</td>
+                        {SEMANA.map((s, w) => (
+                          <td key={s} className="px-1 py-2 text-center">
+                            <input
+                              type="checkbox"
+                              checked={semana[w].has(c.id)}
+                              onChange={() => alternar(w, c.id)}
+                              disabled={salvando}
+                              aria-label={`${c.nome} de plantão às ${s}`}
+                              className="h-4 w-4 accent-action"
+                            />
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                    <tr className="bg-base-raised/30">
+                      <td className="px-3 py-2 text-xs text-ink-faint">Total no dia</td>
+                      {semana.map((s, w) => (
+                        <td key={w} className={`tnum px-1 py-2 text-center text-xs font-semibold ${s.size === 0 ? "text-warn" : "text-win"}`}>
+                          {s.size}
+                        </td>
+                      ))}
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <p className="text-xs text-ink-muted">
+                Vale para os dias {dataCurta(diasAfetados[0])} a {dataCurta(diasAfetados[diasAfetados.length - 1])} (
+                {diasAfetados.length} {diasAfetados.length === 1 ? "dia" : "dias"}) e substitui a escala desses dias,
+                inclusive trocas já feitas. Dia da semana sem ninguém marcado fica sem escala. Depois você ainda pode
+                ajustar qualquer dia e fazer trocas.
+              </p>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAberto(false)}
+                  disabled={salvando}
+                  className="flex-1 rounded-xl border border-base-border px-4 py-2 text-sm text-ink-muted hover:text-ink"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={salvar}
+                  disabled={salvando}
+                  className="flex-1 rounded-xl bg-action px-4 py-2 text-sm font-medium text-white hover:bg-action/90 disabled:opacity-60"
+                >
+                  {salvando ? "Aplicando…" : `Aplicar em ${nomeMes.toLowerCase()}`}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

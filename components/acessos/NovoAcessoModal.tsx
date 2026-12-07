@@ -251,7 +251,7 @@ export function NovoAcessoModal({
                     value={senha}
                     onChange={(e) => setSenha(e.target.value)}
                     autoComplete="off"
-                    minLength={8}
+                    minLength={6}
                     required
                     disabled={loading}
                     className={`${inputCls} font-mono`}
@@ -266,7 +266,7 @@ export function NovoAcessoModal({
                   </button>
                 </div>
                 <p className="mt-1 text-[11px] text-ink-faint">
-                  A pessoa troca essa senha em &quot;Minha conta&quot; depois de entrar.
+                  No primeiro acesso, o sistema obriga a pessoa a criar a própria senha.
                 </p>
               </div>
 

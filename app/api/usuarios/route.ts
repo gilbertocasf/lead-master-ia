@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
   if (!nome) return erro("nome_obrigatorio");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return erro("email_invalido");
   if (!PAPEIS.includes(role)) return erro("papel_invalido");
-  if (senha.length < 8) return erro("senha_muito_curta");
+  if (senha.length < 6) return erro("senha_muito_curta");
 
   // Equipe (gestor, ou corretor novo)
   const precisaEquipe = role === "gestor" || (role === "corretor" && corretorEscolha === "novo");
@@ -75,6 +75,8 @@ export async function POST(req: NextRequest) {
     password: senha,
     email_confirm: true,
     user_metadata: { nome },
+    // Obriga a criar senha própria no primeiro acesso (middleware → /primeiro-acesso)
+    app_metadata: { trocar_senha: true },
   });
   if (errAuth || !authData?.user?.id) {
     const msg = (errAuth?.message ?? "").toLowerCase();

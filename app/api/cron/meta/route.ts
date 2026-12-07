@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { funcaoAusente } from "@/lib/rpc";
 import { enviarAlerta } from "@/lib/alertas";
+import { hojeBrasilia, viradaDiariaEscala } from "@/lib/escala";
 import {
   MetaApiErro,
   compararTextoSeguro,
@@ -63,6 +64,19 @@ export async function GET(req: NextRequest) {
 
   const avisos: string[] = [];
   let migrationPendente = false;
+
+  // ── 0. Escala de plantão de hoje (troca diária, uma vez por dia) ─────
+  {
+    const { data: comEscala } = await admin
+      .from("escala_plantao")
+      .select("imobiliaria_id")
+      .eq("data", hojeBrasilia())
+      .limit(1000);
+    const imobs = new Set(
+      ((comEscala ?? []) as { imobiliaria_id: string }[]).map((r) => String(r.imobiliaria_id))
+    );
+    for (const imobId of Array.from(imobs)) await viradaDiariaEscala(imobId, admin);
+  }
 
   // ── 1. Eventos pendentes ─────────────────────────────────────────────
   const pendentes: ResumoProcessamento = await processarPendentes(50, PRAZO_PENDENTES_MS, { admin });

@@ -81,6 +81,30 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
+  // Senha provisória (acesso criado ou senha redefinida pelo administrador):
+  // nada funciona até a pessoa criar a própria senha em /primeiro-acesso.
+  // app_metadata só é alterado com a chave de serviço, então o usuário não remove o aviso sozinho.
+  // Os redirecionamentos levam junto os cookies de sessão renovados neste pedido.
+  const comCookies = (resposta: NextResponse) => {
+    supabaseResponse.cookies.getAll().forEach((c) => resposta.cookies.set(c));
+    return resposta;
+  };
+  const precisaTrocarSenha = user.app_metadata?.trocar_senha === true;
+  if (precisaTrocarSenha && pathname !== "/primeiro-acesso") {
+    if (pathname.startsWith("/api/")) {
+      return comCookies(NextResponse.json({ erro: "trocar_senha" }, { status: 403 }));
+    }
+    const url = request.nextUrl.clone();
+    url.pathname = "/primeiro-acesso";
+    url.search = "";
+    return comCookies(NextResponse.redirect(url));
+  }
+  if (!precisaTrocarSenha && pathname === "/primeiro-acesso") {
+    const url = request.nextUrl.clone();
+    url.pathname = "/";
+    return comCookies(NextResponse.redirect(url));
+  }
+
   return supabaseResponse;
 }
 

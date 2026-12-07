@@ -63,8 +63,12 @@ export async function PATCH(
     await admin.auth.admin.updateUserById(authId, { ban_duration: "none" });
   } else if (acao === "redefinir_senha") {
     const senha = typeof body.senha === "string" ? body.senha : "";
-    if (senha.length < 8) return erro("senha_muito_curta");
-    const { error } = await admin.auth.admin.updateUserById(authId, { password: senha });
+    if (senha.length < 6) return erro("senha_muito_curta");
+    const { error } = await admin.auth.admin.updateUserById(authId, {
+      password: senha,
+      // Senha provisória: obriga a criar uma nova no próximo acesso
+      app_metadata: { trocar_senha: true },
+    });
     if (error) {
       console.error("[PATCH /api/usuarios] senha:", error.message);
       return erro(error.message.toLowerCase().includes("password") ? "senha_fraca" : "erro_interno", 400);

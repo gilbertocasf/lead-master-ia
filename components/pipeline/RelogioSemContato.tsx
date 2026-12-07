@@ -3,8 +3,6 @@
 import { useEffect, useState } from "react";
 
 const UM_DIA = 24 * 60 * 60;
-const ATENCAO = 30 * 60; // a partir de 30 min fica amarelo
-const ATRASADO = 2 * 60 * 60; // a partir de 2 h fica vermelho
 
 const doisDigitos = (n: number) => String(n).padStart(2, "0");
 
@@ -17,12 +15,6 @@ export function formatarEspera(segundos: number): string {
   if (h > 0) return `${h}h ${doisDigitos(m)}min ${doisDigitos(s)}s`;
   if (m > 0) return `${m}min ${doisDigitos(s)}s`;
   return `${s}s`;
-}
-
-function corDaEspera(segundos: number) {
-  if (segundos < ATENCAO) return "text-ink-muted";
-  if (segundos < ATRASADO) return "text-warn";
-  return "text-loss";
 }
 
 /**
@@ -45,8 +37,10 @@ export function RelogioSemContato({ segundosIniciais }: { segundosIniciais: numb
   }, [segundosIniciais]);
 
   return (
+    // Quadro do mesmo tamanho do seletor de etapa, mas só informativo (não clicável):
+    // vermelho forte com letra branca, que é a combinação mais legível.
     <div
-      className={`tnum flex items-center gap-1.5 text-[11px] font-semibold ${corDaEspera(segundos)}`}
+      className="tnum flex w-full select-none items-center gap-1.5 rounded-lg border border-[#B91C1C] bg-[#DC2626] px-2 py-1 text-xs font-bold text-white"
       title="Tempo desde que o lead chegou, ainda sem o primeiro contato"
     >
       <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">

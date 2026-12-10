@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const ROTAS_PUBLICAS = ["/privacidade", "/robots.txt"];
+const ROTAS_PUBLICAS = ["/privacidade", "/termos", "/exclusao-de-dados", "/robots.txt"];
 
 export async function middleware(request: NextRequest) {
   // Webhooks e cron não usam sessão: a autenticação deles é a assinatura da
